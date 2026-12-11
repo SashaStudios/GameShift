@@ -5,6 +5,10 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <commdlg.h>
+#include <winsvc.h>
+#include <chrono>
+#include <cstdint>
+#include <cctype>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <tlhelp32.h>

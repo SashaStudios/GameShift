@@ -1,5 +1,6 @@
 #pragma once
 #include "../core/windows.hpp"
+#include "../bios/advisor.hpp"
 inline S cpu(){return reg(HKEY_LOCAL_MACHINE,L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",L"ProcessorNameString");}
 inline S adapters(){
     ComPtr<IDXGIFactory1> factory;
@@ -97,5 +98,5 @@ inline S hardware(){
     s+=L"\r\nВидео   •   адаптер и драйвер\r\n"+query(w,L"Win32_VideoController",{L"Name",L"DriverVersion"});
     s+=L"\r\nПроцессор   •   текущая и максимальная частота по WMI (МГц)\r\n"+query(w,L"Win32_Processor",{L"CurrentClockSpeed",L"MaxClockSpeed"});
     s+=L"\r\nЧастоты WMI могут быть номинальными. Низкая частота в простое не доказывает отключение Boost.\r\nПрофили XMP и EXPO, каналы, CPPC, ReBAR, VRR, температуры и лимиты питания не подтверждены. Профили памяти выходят за базовые параметры JEDEC и могут снизить стабильность. Сверяйте совместимость с документацией платы, процессора и модулей.";
-    return s;
+    return s+advisor::inspect();
 }

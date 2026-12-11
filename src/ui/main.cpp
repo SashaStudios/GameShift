@@ -1,4 +1,5 @@
 #include "style.hpp"
+#include "../services/tasks.hpp"
 #include "../hardware/inventory.hpp"
 #include "../network/monitor.hpp"
 #include "../diagnostics/events.hpp"
@@ -12,7 +13,7 @@ const wchar_t* pages[]={L"Главная",L"Оптимизация",L"Проце
 vector<vector<S>> actions={
     {L"Оптимизировать",L"Проверить компьютер",L"Восстановить"},
     {L"Применить план",L"Восстановить"},
-    {L"Обновить процессы",L"Службы"},
+    {L"Обновить процессы",L"Службы",L"Задачи"},
     {L"Измерить трафик",L"Проверить IPv4"},
     {L"Оборудование",L"События Windows",L"Нагрузка по ядрам"},
     {L"До • CSV",L"После • CSV",L"Сравнить",L"Сбросить"},
@@ -38,10 +39,11 @@ void info(S s){MessageBoxW(win,s.c_str(),L"GameShift",MB_OK|MB_ICONINFORMATION);
 bool ask(S s){return MessageBoxW(win,s.c_str(),L"GameShift",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES;}
 void show(S s){SetWindowTextW(body,s.c_str());}
 void refresh(){
+    if(IsIconic(win))return;
     S state=!priority.valid||session.blocked?L"Оптимизация заблокирована. Откройте историю.":session.active?L"Приоритет GameShift снижен":L"Без изменений";
     if(!prefsOK)state+=L"   •   Настройки не прочитаны";
     SetWindowTextW(statusBar,(S(pages[page])+L"     /     "+state).c_str());
-    if(page==0)show(L"ИГРОВОЙ ПРОФИЛЬ\r\n"+(games.empty()?S(L"Нет обнаруженных игр"):games)+L"\r\n\r\nПРОЦЕССОР\r\n"+cpu()+L"\r\n\r\nВИДЕО\r\n"+video+L"\r\nНАГРУЗКА\r\n"+loadText+L"\r\n\r\n"+(summary.empty()?L"Для проверки памяти, платы и экрана запустите диагностику.":summary));
+    if(page==0&&IsWindowVisible(win))show(L"ИГРОВОЙ ПРОФИЛЬ\r\n"+(games.empty()?S(L"Нет обнаруженных игр"):games)+L"\r\n\r\nПРОЦЕССОР\r\n"+cpu()+L"\r\n\r\nВИДЕО\r\n"+video+L"\r\nНАГРУЗКА\r\n"+loadText+L"\r\n\r\n"+(summary.empty()?L"Для проверки памяти, платы и экрана запустите диагностику.":summary));
 }
 void schedule(S (*fn)()){
     if(job.valid()){info(L"Дождитесь окончания предыдущей проверки.");return;}
@@ -145,7 +147,7 @@ void action(int i){
         else if(i==0)start();
         else if(page==0&&i==1){selectPage(4);schedule(hardware);}
         else {stop();if(page==7)selectPage(7);}
-    }else if(page==2)schedule(i?services:background);
+    }else if(page==2)schedule(i==0?background:i==1?services:taskList);
     else if(page==3){
         if(!i)schedule(traffic);
         else if(!job.valid()){
@@ -185,8 +187,7 @@ void action(int i){
         savePrefs(next);
         if(i==2&&!settings.automatic)stop();
         games.clear();scan();selectPage(6);
-    }else if(page==7)selectPage(7);
-    else if(page==8){
+    }else if(page==8){
         if(!i){auto next=settings;next.dark=!next.dark;savePrefs(next);theme.init(win,settings.dark);layout();}
         else if(home().is_absolute())ShellExecuteW(win,L"open",home().c_str(),nullptr,nullptr,SW_SHOW);
     }else if(page==9){
@@ -250,7 +251,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case trayEvent:
         if(lp==WM_LBUTTONUP||lp==WM_RBUTTONUP){ShowWindow(h,SW_RESTORE);SetForegroundWindow(h);}
         return 0;
-    case WM_CLOSE:session.restore();DestroyWindow(h);return 0;
+    case WM_CLOSE:if(!session.restore())info(L"Откат не подтверждён. Приоритет GameShift прекратит действовать после завершения процесса. При следующем запуске проверьте историю.");DestroyWindow(h);return 0;
     case WM_DESTROY:Shell_NotifyIconW(NIM_DELETE,&tray);PostQuitMessage(0);return 0;
     }
     return DefWindowProcW(h,msg,wp,lp);
@@ -272,7 +273,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
     int d=GetDpiForSystem();
     auto h=CreateWindowW(c.lpszClassName,L"GameShift   •   Sasha Studios   /   0.1 preview",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT, min(MulDiv(1120,d,96),GetSystemMetrics(SM_CXSCREEN)),min(MulDiv(740,d,96),GetSystemMetrics(SM_CYSCREEN)),nullptr,nullptr,instance,nullptr);
     if(!h)return 3;
-    ShowWindow(h,SW_SHOW);
+    ShowWindow(h,SW_SHOW);refresh();
     MSG m{};
     while(GetMessageW(&m,nullptr,0,0)>0)if(!IsDialogMessageW(h,&m)){TranslateMessage(&m);DispatchMessageW(&m);}
     if(job.valid())job.wait();

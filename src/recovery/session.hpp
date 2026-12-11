@@ -22,7 +22,12 @@ struct SelfPriority {
         string next=log;
         if(next.size()>65536)next.erase(0,next.find('\n',32768)+1);
         auto now=timeNow();
-        string row="1 "+to_string(pid)+" "+to_string(id)+" self 32 16384 "+to_string(int(phase))+" "+string(now.begin(),now.end());
+        string date;
+        for(auto c:now){
+            if(c>127)return false;
+            date+=static_cast<char>(c);
+        }
+        string row="1 "+to_string(pid)+" "+to_string(id)+" self 32 16384 "+to_string(int(phase))+" "+date;
         next+=row+" "+to_string(hash(row))+"\n";
         if(!saveFile(file,next)||readFile(file)!=next)return false;
         log=next; return true;

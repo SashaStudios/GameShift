@@ -1,4 +1,5 @@
 #include "style.hpp"
+#include "../performance/live.hpp"
 #include "../services/tasks.hpp"
 #include "../hardware/inventory.hpp"
 #include "../network/monitor.hpp"
@@ -14,9 +15,9 @@ vector<vector<S>> actions={
     {L"Оптимизировать",L"Проверить компьютер",L"Восстановить"},
     {L"Применить план",L"Восстановить"},
     {L"Обновить процессы",L"Службы",L"Задачи"},
-    {L"Измерить трафик",L"Проверить IPv4"},
+    {L"Измерить трафик",L"Проверить IPv4",L"По программам"},
     {L"Оборудование",L"События Windows",L"Нагрузка по ядрам"},
-    {L"До • CSV",L"После • CSV",L"Сравнить",L"Сбросить"},
+    {L"До • CSV",L"После • CSV",L"Сравнить",L"Сбросить",L"FPS • 60 с"},
     {L"Добавить игру",L"Убрать последнюю",L"Автоматический режим"},
     {L"Обновить",L"Восстановить"},
     {L"Сменить тему",L"Открыть папку"},
@@ -117,7 +118,7 @@ S stats(){
     S s=L"Интервалы PresentMon   •   мс между Present, без оценки вывода на экран\r\n";
     for(int i=0;i<2;i++){
         s+=i?L"\r\nПОСЛЕ\r\n":L"\r\nДО\r\n";
-        for(auto r:series.runs[i])s+=num(r.seconds,1)+L" с    "+num(r.fps,2)+L" FPS    1% Low "+num(r.low,1)+L"    0,1% Low "+num(r.rare,1)+L"\r\nМедиана "+num(r.median,2)+L" мс    p95 "+num(r.p95,2)+L"    p99 "+num(r.p99,2)+L"    Длинных кадров "+num(r.stalls)+L"\r\n";
+        for(auto r:series.runs[i])s+=num(r.seconds,1)+L" с    "+num(r.fps,2)+L" FPS    1% Low "+num(r.low,1)+L"    0,1% Low "+num(r.rare,1)+L"\r\nМедиана "+num(r.median,2)+L" мс    p95 "+num(r.p95,2)+L"    p99 "+num(r.p99,2)+L"    Длинных кадров "+to_wstring(r.stalls)+L"\r\n";
     }
     return s+L"\r\nЗагрузите по три разных записи для каждой серии. Выберите один процесс и одну цепочку вывода в каждом CSV. Длительности должны отличаться не более чем на 5%.";
 }
@@ -136,12 +137,22 @@ void selectPage(int i){
         for(auto& path:settings.games)s+=path+L"\r\n";
         show(s);break;
     }
-    case 7:show(priority.history());SendMessageW(body,EM_SETSEL,-1,-1);SendMessageW(body,WM_VSCROLL,SB_BOTTOM,0);break;
+    case 7:show(priority.history());SendMessageW(body,EM_SETSEL,WPARAM(-1),-1);SendMessageW(body,WM_VSCROLL,SB_BOTTOM,0);break;
     case 8:show(L"Настройки и пути игр хранятся на этом компьютере. Сворачивание переносит окно в трей. Закрытие завершает сессию. Автоматический режим включается в игровых профилях.");break;
     case 9:show(L"GameShift   /   0.1 preview\r\nSasha Studios\r\n\r\nСборка для проверки. История изменений доступна на GitHub. Кнопка «Версии» открывает страницу выпусков без установки.\r\n\r\nКонфиденциальность\r\nТелеметрии нет. Отчёт сохраняется локально после просмотра. Формы GitHub публичны. Не публикуйте личные данные, пути и полные журналы.");break;
     }
 }
 void action(int i){
+    if((page==3&&i==2)||(page==5&&i==4)){
+        if(job.valid()){info(L"Дождитесь окончания другого замера.");return;}
+        bool frames=page==5;
+        if(!ask(frames?L"Начать замер DXGI на 60 секунд? Переключитесь в игру. Результат появится здесь.":L"Измерить трафик процессов за 5 секунд? Содержимое пакетов и адреса не сохраняются."))return;
+        trace::cancel=false;jobPage=page;
+        show(frames?L"Идёт запись DXGI. Переключитесь в игру на 60 секунд.":L"Измерение трафика по процессам…");
+        job=async(launch::async,[prefs=settings,frames]()->S{
+            try{return trace::measure(prefs,frames);}catch(...){return L"Не удалось выполнить измерение.";}
+        });return;
+    }
     if(page==0||page==1||page==7){
         if(page==7&&i==0)selectPage(7);
         else if(i==0)start();
@@ -236,7 +247,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             if(id>=100&&id<110)selectPage(id-100);
             if(id>=200&&id<200+int(actions[page].size()))action(id-200);
         }return 0;
-    case WM_DRAWITEM:{auto& d=*reinterpret_cast<DRAWITEMSTRUCT*>(lp);theme.draw(d,d.CtlID==100+page||d.CtlID==200);return TRUE;}
+    case WM_DRAWITEM:{auto& d=*reinterpret_cast<DRAWITEMSTRUCT*>(lp);theme.draw(d,d.CtlID==UINT(100+page)||d.CtlID==200);return TRUE;}
     case WM_ERASEBKGND:{RECT r;GetClientRect(h,&r);FillRect(HDC(wp),&r,theme.bg);return TRUE;}
     case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:{
         bool plain=HWND(lp)==statusBar;SetTextColor(HDC(wp),theme.fg);SetBkColor(HDC(wp),plain?theme.base:theme.surface);
@@ -251,13 +262,14 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case trayEvent:
         if(lp==WM_LBUTTONUP||lp==WM_RBUTTONUP){ShowWindow(h,SW_RESTORE);SetForegroundWindow(h);}
         return 0;
-    case WM_CLOSE:if(!session.restore())info(L"Откат не подтверждён. Приоритет GameShift прекратит действовать после завершения процесса. При следующем запуске проверьте историю.");DestroyWindow(h);return 0;
+    case WM_CLOSE:trace::cancel=true;if(!session.restore())info(L"Откат не подтверждён. Приоритет GameShift прекратит действовать после завершения процесса. При следующем запуске проверьте историю.");DestroyWindow(h);return 0;
     case WM_DESTROY:Shell_NotifyIconW(NIM_DELETE,&tray);PostQuitMessage(0);return 0;
     }
     return DefWindowProcW(h,msg,wp,lp);
 }
 }
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
+    if(args&&*args)return trace::guard(args);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HANDLE lock=CreateMutexW(nullptr,FALSE,L"Local\\SashaStudios.GameShift.Preview");
     if(!lock||GetLastError()==ERROR_ALREADY_EXISTS){

@@ -58,7 +58,7 @@ inline S ping(S address){
     }
     IcmpCloseHandle(h);
     if(samples.empty())return L"Нет ответов ICMP. Возможна фильтрация. Потери не определены.";
-    S s=L"ICMP   •   ответов "+num(samples.size())+L" из 10\r\nСреднее время "+num(accumulate(samples.begin(),samples.end(),0.)/samples.size(),1)+L" мс    Пик "+num(*max_element(samples.begin(),samples.end()))+L" мс";
+    S s=L"ICMP   •   ответов "+to_wstring(samples.size())+L" из 10\r\nСреднее время "+num(accumulate(samples.begin(),samples.end(),0.)/samples.size(),1)+L" мс    Пик "+num(*max_element(samples.begin(),samples.end()))+L" мс";
     if(samples.size()+timeout==10)s+=L"\r\nБез ответа за 800 мс   "+num(timeout*10)+L"%";
     return s+L"\r\nЭто проверка выбранного узла. Задержка игры может отличаться.";
 }

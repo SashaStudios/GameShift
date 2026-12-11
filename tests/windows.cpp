@@ -21,9 +21,21 @@ int main(){
     VERIFY(report(false,false).find(a.games.front())==S::npos)
     SelfPriority p;p.file=dir/L"test.log";VERIFY(p.open())
     Transaction<SelfPriority> tx{p};
+    // Runner может передать процессу нестандартный приоритет.
+    const DWORD original=p.get();
+    VERIFY(original!=0)
+    struct Cleanup {
+        DWORD initial;
+        ~Cleanup(){SetPriorityClass(GetCurrentProcess(),initial);}
+    } cleanup{original};
+    if(original!=p.before){
+        VERIFY(!tx.start(true)&&p.get()==original&&!tx.active)
+    }
+    VERIFY(SetPriorityClass(GetCurrentProcess(),p.before))
     VERIFY(p.get()==p.before)
     VERIFY(tx.start(true)&&p.get()==p.after)
     VERIFY(tx.restore()&&p.get()==p.before)
+    VERIFY(SetPriorityClass(GetCurrentProcess(),original)&&p.get()==original)
     SelfPriority again;again.file=p.file;VERIFY(again.open())
     VERIFY(saveFile(p.file,"incomplete"))
     SelfPriority bad;bad.file=p.file;VERIFY(!bad.open()&&!bad.allowed())

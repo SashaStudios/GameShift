@@ -1,0 +1,20 @@
+#include "../src/performance/frames.hpp"
+int main(){
+    using namespace lab;
+    if(analyze({1,2})||analyze(vector<double>(1000,0)))return 1;
+    auto s=analyze(vector<double>(1000,10));
+    if(!s||s->fps!=100||s->rare!=100||s->low!=100||s->stalls)return 2;
+    Series data;
+    for(int i=0;i<6;i++){
+        stringstream in;
+        in<<"Application,ProcessID,SwapChainAddress,MsBetweenPresents\n";
+        for(int j=0;j<(i%2?1000:2000);j++)in<<"fixture,8,1,"<<(i%2?20:10)<<"\n";
+        if(!data.add(in,i%2,to_string(i)))return 3;
+        if(i<5&&data.delta())return 4;
+    }
+    if(data.delta()!=-50.)return 5;
+    data.runs[1][0].seconds=22;
+    if(data.delta())return 6;
+    istringstream bad("Application,ProcessID,SwapChainAddress,MsBetweenPresents\na,1,1,3\nb,1,1,4\n");
+    if(data.add(bad,0,"bad"))return 7;
+}

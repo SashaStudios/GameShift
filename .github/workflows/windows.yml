@@ -1,0 +1,40 @@
+name: Проверка Windows x64
+on:
+  push:
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'CMakeLists.txt'
+      - 'src/**'
+      - 'tests/**'
+      - 'qa/measure.ps1'
+      - 'docs/PREVIEW.md'
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -A x64
+      - run: |
+          cmake --build build --config Release
+          if ($LASTEXITCODE) { exit 1 }
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Проверка открытия и штатного закрытия окна
+        shell: pwsh
+        run: |
+          ./qa/measure.ps1 -Exe ./build/Release/GameShift.exe -Mode Smoke | Tee-Object -FilePath smoke.json
+          New-Item -ItemType Directory -Path preview
+          Copy-Item build/Release/GameShift.exe,docs/PREVIEW.md,smoke.json -Destination preview
+          Get-FileHash preview/GameShift.exe | Select-Object -ExpandProperty Hash | Set-Content preview/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameShift-preview-x64
+          path: preview/
+          if-no-files-found: error

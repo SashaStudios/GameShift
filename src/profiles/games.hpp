@@ -17,7 +17,7 @@ struct Settings {
         error_code ec;
         if(!fs::exists(path,ec))return !ec;
         auto data=readFile(path); if(!data)return false;
-        Settings tmp;
+        Settings tmp;tmp.path=path;
         istringstream in(*data); string prefix; getline(in,prefix,'[');
         tmp.dark=prefix.find("\"dark\":1")!=string::npos;
         tmp.automatic=prefix.find("\"auto\":1")!=string::npos;

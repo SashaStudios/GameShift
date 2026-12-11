@@ -1,4 +1,14 @@
 # Архитектура и жизненный цикл
+
+## Реализация 0.1 preview
+
+Точка входа src/ui/main.cpp создаёт одно окно Win32 и значок трея. Direct2D и DirectWrite рисуют кнопки. Данные и навигация используют стандартные элементы Windows. Таймер сверяет профили и опрашивает результат одной фоновой задачи. Диагностика WMI, PDH, сеть и журнал выполняются по запросу. Снимки процессов и импорт CSV пока синхронные.
+
+src/safety/transaction.hpp принимает адаптер с проверкой допустимости, чтением, записью и фиксацией переходов. Единственный рабочий адаптер src/recovery/session.hpp использует GetCurrentProcess. Журнал версии 1 содержит PID, время создания, тип, исходный и ожидаемый классы приоритета, фазу, местное время и контрольную сумму FNV-1a. Контрольная сумма обнаруживает случайные повреждения и не защищает от подделки. Не используйте этот формат как основание для привилегированных действий. Состояние ограничено временем жизни процесса.
+
+Тесты transactions и frames можно собирать отдельно на платформе с C++20 через CMake и CTest. В Windows добавляется интеграционный тест. Для нового адаптера сначала создайте тесты отказов, проверьте безопасность в ВМ и только затем подключайте путь из интерфейса. Экспериментальные данные нельзя добавлять в список проверенных правил BIOS.
+
+## Целевая архитектура 1.0
 Стек: C++20, MSVC/CMake, Win32, Direct2D/DirectWrite; COM/WMI по запросу, ETW при доступности, SCM, Task Scheduler API, Windows QoS/firewall, DXGI. Проверить доступность API на целевых ОС. Без Electron, постоянного WMI polling и драйвера ядра.
 | Модуль | Ответственность |
 |---|---|
@@ -35,4 +45,4 @@ flowchart TD
 ```
 Состояния Idle → Planning → Applying → Active → Restoring → Idle; RecoveryRequired блокирует Applying. Один писатель, атомарные durable записи, проверка факта после каждого шага. Событийный фон, высокочастотный сбор только по запросу.
 Хранение: %LOCALAPPDATA%/Sasha Studios/GameShift для профилей, настроек, отчётов и базы; журнал broker в защищённом ProgramData с ACL, версией, checksums и ограничением размера. Ротация удаляет только собственные логи по настройке.
-Будущие каталоги (не создаём сейчас): src/ui, src/core, src/network, src/hardware, src/recovery, src/diagnostics, src/performance, src/feedback, tests/unit, tests/integration, tests/fixtures, assets. Адаптеры должны иметь имитации для fault injection без изменения ОС.
+Целевые каталоги: src/ui, src/core, src/network, src/hardware, src/recovery, src/diagnostics, src/performance, src/feedback, tests/unit, tests/integration, tests/fixtures, assets. Адаптеры должны иметь имитации для fault injection без изменения ОС.

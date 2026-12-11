@@ -22,6 +22,7 @@
 #include <iphlpapi.h>
 #include <icmpapi.h>
 #include <pdh.h>
+#include <pdhmsg.h>
 #include <algorithm>
 #include <numeric>
 #include <array>

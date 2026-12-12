@@ -143,6 +143,15 @@ inline bool parentIs(DWORD pid){
     }while(Process32NextW(snapshot.value,&row));
     return false;
 }
+inline string asciiGuid(const S& key){
+    if(key.size()!=38)return {};
+    string result;
+    for(auto c:key){
+        if(c>127)return {};
+        result.push_back(static_cast<char>(c));
+    }
+    return result;
+}
 inline int guard(S args){
     S mode,key,extra;DWORD pid=0;uint64_t stamp=0;
     wistringstream in(args);GUID id{};
@@ -151,7 +160,7 @@ inline int guard(S args){
     Handle parent(OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid));
     if(!parent.value||birth(parent.value)!=stamp||pathOf(parent.value)!=trace::self()||!sameUser(parent.value))return 2;
     Entry e;
-    if(!e.load()||e.phase!=Phase::prepared||e.key!=string(key.begin(),key.end()))return 3;
+    if(!e.load()||e.phase!=Phase::prepared||e.key!=asciiGuid(key))return 3;
     Handle target(e.target.open());
     if(!e.target.matches(target.value)||GetPriorityClass(target.value)!=NORMAL_PRIORITY_CLASS)return 4;
     S name=L"Local\\GameShift-Worker-"+key;
@@ -221,7 +230,7 @@ struct Session {
         if(FAILED(CoCreateGuid(&id))||StringFromGUID2(id,key,40)!=39)return false;
         process=target.open();
         if(!process)return false;
-        entry.target=target;entry.key=string(key,key+38);
+        entry.target=target;entry.key=asciiGuid(key);
         Adapter a{entry,process};
         if(!a.allowed()||a.get()!=a.before){release();return false;}
         if(!a.record(Phase::prepared)){blocked=true;release();return false;}

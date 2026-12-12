@@ -17,4 +17,15 @@ int main(){
     if(data.delta())return 6;
     istringstream bad("Application,ProcessID,SwapChainAddress,MsBetweenPresents\na,1,1,3\nb,1,1,4\n");
     if(data.add(bad,0,"bad"))return 7;
+    data.runs[1][0].seconds=20;
+    data.runs[0][0].low=97;
+    data.runs[0][1].low=102;
+    auto spread=data.range(0,&Sample::low);
+    if(spread.minimum!=97||spread.middle!=100||spread.maximum!=102)return 8;
+    stringstream duplicate;
+    duplicate<<"Application,ProcessID,SwapChainAddress,MsBetweenPresents,MsBetweenPresents\n";
+    for(int j=0;j<1000;j++)duplicate<<"fixture,8,1,20,40\n";
+    if(data.add(duplicate,0,"duplicate"))return 9;
+    data.runs[1]=data.runs[0];
+    if(data.delta()!=0.)return 10;
 }

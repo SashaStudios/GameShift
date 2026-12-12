@@ -32,6 +32,7 @@ jobs:
           ./qa/measure.ps1 -Exe ./build/Release/GameShift.exe -Mode Smoke | Tee-Object -FilePath smoke.json
           New-Item -ItemType Directory -Path preview
           Copy-Item build/Release/GameShift.exe,docs/PREVIEW.md,smoke.json -Destination preview
+          Copy-Item GameShift-*.png -Destination preview
           Get-FileHash preview/GameShift.exe | Select-Object -ExpandProperty Hash | Set-Content preview/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:

@@ -38,6 +38,9 @@ lab::Series series;
 future<S> job;
 array<S,10> results;
 bool tracing=false;
+trace::Recording recording;
+int liveGroup=0;
+optional<lab::Series> imported;
 UINT taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
 void show(S);
 void displayResult(S result){
@@ -124,11 +127,12 @@ void layout(){
     RedrawWindow(win,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
 }
 S stats(){
-    S s=L"Интервалы PresentMon   •   мс между Present, без оценки вывода на экран\r\n";
+    S s=series.livePath.empty()?L"Интервалы PresentMon   •   мс между Present, без оценки вывода на экран\r\n":L"Замеры DXGI за 60 секунд   •   успешные вызовы Present\r\n";
     for(int i=0;i<2;i++){
         s+=i?L"\r\nПОСЛЕ\r\n":L"\r\nДО\r\n";
         for(auto r:series.runs[i])s+=num(r.seconds,1)+L" с    "+num(r.fps,2)+L" FPS    1% Low "+num(r.low,1)+L"    0,1% Low "+num(r.rare,1)+L"\r\nМедиана "+num(r.median,2)+L" мс    p95 "+num(r.p95,2)+L"    p99 "+num(r.p99,2)+L"    Длинных кадров "+to_wstring(r.stalls)+L"\r\n";
     }
+    if(!series.livePath.empty())return s+L"\r\nЧередуйте замеры до и после в одной сцене. Нужно минимум по три записи каждой группы. Для импорта CSV сначала сбросьте серию.";
     return s+L"\r\nЗагрузите по три разных записи для каждой серии. Выберите один процесс и одну цепочку вывода в каждом CSV. Длительности должны отличаться не более чем на 5%.";
 }
 void selectPage(int i){
@@ -153,7 +157,7 @@ void selectPage(int i){
     }
 }
 S comparison(){
-    S out=L"Сравнение серий   •   до → после\\r\\nМедиана и диапазон от минимума до максимума\\r\\n\\r\\n";
+    S out=L"Сравнение серий   •   до → после\r\nМедиана и диапазон от минимума до максимума\r\n\r\n";
     auto format=[](lab::Series::Range r){
         return num(r.middle,2)+L" ["+num(r.minimum,2)+L" – "+num(r.maximum,2)+L"]";
     };
@@ -161,7 +165,7 @@ S comparison(){
         auto a=series.range(0,field),b=series.range(1,field);
         double change=100.*(b.middle/a.middle-1.);
         out+=label+L"    "+format(a)+L" → "+format(b)+L"    ("+
-             (change>0?L"+":L"")+num(change,2)+L"%)\\r\\n";
+             (change>0?L"+":L"")+num(change,2)+L"%)\r\n";
     };
     metric(L"FPS",&lab::Sample::fps);
     metric(L"1% Low",&lab::Sample::low);
@@ -169,7 +173,7 @@ S comparison(){
     metric(L"Кадр, мс",&lab::Sample::median);
     metric(L"p95, мс",&lab::Sample::p95);
     metric(L"p99, мс",&lab::Sample::p99);
-    return out+L"\\r\\nДля FPS и Low больше — лучше. Для времени кадра меньше — лучше. Разница между сериями сама по себе не доказывает эффект оптимизации.\\r\\n\\r\\n"+stats();
+    return out+L"\r\nДля FPS и Low больше — лучше. Для времени кадра меньше — лучше. Разница между сериями сама по себе не доказывает эффект оптимизации.\r\n\r\n"+stats();
 }
 void action(int i){
     if(tracing&&page==jobPage&&((page==5&&i==4)||(page==3&&i==2))){
@@ -179,12 +183,18 @@ void action(int i){
     if((page==3&&i==2)||(page==5&&i==4)){
         if(job.valid()){info(L"Дождитесь окончания другого замера.");return;}
         bool frames=page==5;
-        if(!ask(frames?L"Начать замер DXGI на 60 секунд? Переключитесь в игру. Результат появится здесь.":L"Измерить трафик процессов за 5 секунд? Содержимое пакетов и адреса не сохраняются."))return;
+        if(frames){
+            if(!series.game.empty()){info(L"Для замера DXGI сначала сбросьте серию CSV.");return;}
+            int choice=MessageBoxW(win,L"Замер длится 60 секунд. После выбора переключитесь в игру.\r\n\r\nДа — записать в «До».\r\nНет — записать в «После».\r\nОтмена — вернуться без записи.",L"К какой серии добавить замер?",MB_YESNOCANCEL|MB_DEFBUTTON3|MB_ICONQUESTION);
+            if(choice!=IDYES&&choice!=IDNO)return;
+            liveGroup=choice==IDYES?0:1;
+        }else if(!ask(L"Измерить трафик процессов за 5 секунд? Содержимое пакетов и адреса не сохраняются."))return;
+        recording={};
         trace::cancel=false;jobPage=page;tracing=true;
         actions[page][i]=L"Остановить";layout();
         displayResult(frames?L"Идёт запись DXGI. Переключитесь в игру на 60 секунд.":L"Измерение трафика по процессам…");
         job=async(launch::async,[prefs=settings,frames]()->S{
-            try{return trace::measure(prefs,frames);}catch(...){return L"Не удалось выполнить измерение.";}
+            try{return trace::measure(prefs,frames,recording);}catch(...){return L"Не удалось выполнить измерение.";}
         });return;
     }
     if(page==0||page==1||page==7){
@@ -203,18 +213,29 @@ void action(int i){
     }else if(page==4)schedule(i==0?hardware:i==1?doctor:counters);
     else if(page==5){
         if(i<2){
+            if(!series.livePath.empty()){info(L"Для импорта CSV сначала сбросьте серию DXGI.");return;}
             auto path=choose(win,true);if(path.empty())return;
-            auto data=readFile(path,32*1024*1024);
-            if(!data){info(L"Не удалось прочитать CSV до 32 МиБ.");return;}
-            istringstream input(*data);
-            if(!series.add(input,i,to_string(SelfPriority::hash(*data)))){info(L"Нужна новая запись одной игры и цепочки, минимум 1000 корректных интервалов MsBetweenPresents.");return;}
+            jobPage=page;displayResult(L"Читаю запись PresentMon…");
+            job=async(launch::async,[path,i,next=series]()mutable -> S{
+                auto data=readFile(path,32*1024*1024);
+                if(!data)return L"Не удалось прочитать CSV до 32 МиБ.";
+                auto key=to_string(SelfPriority::hash(*data));
+                istringstream input(move(*data));
+                if(!next.add(input,i,key))return L"Нужна новая запись одной игры и цепочки, минимум 1000 корректных интервалов MsBetweenPresents.";
+                imported=move(next);
+                return L"Запись добавлена.";
+            });
+            return;
         }else if(i==2){
             auto d=series.delta();
             if(!d){info(L"Проверьте число повторений и длительность записей.");return;}
             if(ask(L"Игра, сцена, настройки, драйвер, питание и условия совпадали?"))
                 displayResult(comparison());
             return;
-        }else series={};
+        }else{
+            if((!series.game.empty()||!series.livePath.empty())&&!ask(L"Сбросить обе серии? Исходные CSV останутся на диске."))return;
+            series={};
+        }
         displayResult(stats());
     }else if(page==6){
         Settings next=settings;
@@ -275,6 +296,15 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(job.valid()&&job.wait_for(chrono::seconds(0))==future_status::ready){
             S s;
             try{s=job.get();}catch(...){s=L"Проверка завершилась с ошибкой. Повторите замер.";}
+            if(jobPage==5){
+                if(imported){series=move(*imported);imported.reset();}
+                if(tracing&&recording.sample){
+                    if(series.addLive(liveGroup,recording.path,*recording.sample))
+                        s=(liveGroup==0?S(L"Добавлено в «До». "):S(L"Добавлено в «После». "))+s;
+                    else s=L"В серию не добавлено. Проверьте путь игры и длительность записи (57–63 с).\r\n"+s;
+                }
+                s+=L"\r\n\r\n"+stats();
+            }
             if(tracing){
                 tracing=false;
                 actions[3][2]=L"По программам";actions[5][4]=L"FPS • 60 с";

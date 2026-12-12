@@ -18,4 +18,16 @@ int main(){
     if(s.metrics(1000))return 4;
     s.chains.erase(30);s.invalid=true;
     if(s.metrics(1000))return 5;
+    capture::Stream many;
+    for(int i=1;i<=65;++i){many.begin(1,i,i,0);many.finish(1,0);}
+    if(!many.invalid||many.chains.size()!=64)return 6;
+    capture::Stream full;
+    for(int i=0;i<=200000;++i){full.begin(1,i%2+1,i,0);full.finish(1,0);}
+    if(!full.invalid||full.accepted!=200000)return 7;
+    capture::Stream incomplete;
+    for(int i=0;i<=8192;++i)incomplete.begin(i,1,i,0);
+    if(!incomplete.invalid||incomplete.pending.size()!=8192)return 8;
+    capture::Stream grouped;
+    for(unsigned i=1;i<=65537;++i)grouped.network(10,i,1);
+    if(!grouped.invalid||grouped.bytes.size()!=65536)return 9;
 }

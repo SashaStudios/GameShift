@@ -13,6 +13,7 @@ try {
     if (!$process.MainWindowHandle -or !$process.Responding) { throw 'Главное окно недоступно' }
     $startup=$timer.ElapsedMilliseconds
     $pagesChecked=0
+    $stress=$null
     if ($Mode -eq 'Smoke' -and $env:GITHUB_ACTIONS -eq 'true') {
         Add-Type @'
 using System;
@@ -23,6 +24,14 @@ public static class GameShiftNavigation {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
     [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")] static extern IntPtr ReadText(IntPtr h, uint msg, IntPtr w, StringBuilder text, uint flags, uint ms, out IntPtr result);
+    [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr process, int flag);
+    [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int action);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+    public static bool Visible(IntPtr h){return IsWindowVisible(h);}
+    public static void Command(IntPtr h,int id) {
+        IntPtr result;
+        if(SendMessageTimeoutW(h,273,(IntPtr)id,GetDlgItem(h,id),2,6000,out result)==IntPtr.Zero)throw new Exception("Timeout "+id);
+    }
     static string Read(IntPtr h) {
         var text=new StringBuilder(256);
         IntPtr result;
@@ -42,10 +51,50 @@ public static class GameShiftNavigation {
 }
 '@
         $buttons=@(3,3,4,3,3,6,4,2,3,5)
-        foreach ($page in @(1,3,4,5,6,7,8,9,2,0)) {
-            [GameShiftNavigation]::Verify($process.MainWindowHandle,$page,$buttons[$page])
-            $pagesChecked++
+        $hwnd=$process.MainWindowHandle
+        $gdi=@()
+        $handles=@()
+        foreach ($round in 1..22) {
+            foreach ($page in @(1,3,4,5,6,7,8,9,2,0)) {
+                [GameShiftNavigation]::Verify($hwnd,$page,$buttons[$page])
+                if ($page -eq 8) {[GameShiftNavigation]::Command($hwnd,200)}
+                $pagesChecked++
+            }
+            $process.Refresh()
+            $gdi+=[GameShiftNavigation]::GetGuiResources($process.Handle,0)
+            $handles+=$process.HandleCount
         }
+        if (($gdi[-1]-$gdi[1]) -gt 10) {throw "Растёт количество объектов GDI: $gdi"}
+        $duplicate=Start-Process -FilePath $path -PassThru
+        if (!$duplicate.WaitForExit(10000) -or $duplicate.ExitCode -ne 1) {throw 'Проверка второго экземпляра не прошла'}
+        [void][GameShiftNavigation]::ShowWindowAsync($hwnd,6)
+        Start-Sleep -Milliseconds 600
+        $hidden=![GameShiftNavigation]::Visible($hwnd)
+        if (!$hidden -and ![GameShiftNavigation]::IsIconic($hwnd)) {throw 'Окно не свёрнуто'}
+        $process.Refresh()
+        $cpuStart=$process.TotalProcessorTime.TotalSeconds
+        $idle=[Diagnostics.Stopwatch]::StartNew()
+        $ram=@()
+        while ($idle.Elapsed.TotalSeconds -lt 15) {
+            Start-Sleep -Milliseconds 1000
+            $process.Refresh()
+            if ($process.HasExited) {throw 'Процесс завершился при сворачивании'}
+            if ($hidden -eq [GameShiftNavigation]::Visible($hwnd)) {throw 'Изменилось состояние окна'}
+            $ram+=$process.WorkingSet64/1MB
+        }
+        $cpuIdle=100*($process.TotalProcessorTime.TotalSeconds-$cpuStart)/$idle.Elapsed.TotalSeconds/[Environment]::ProcessorCount
+        $duration=$idle.Elapsed.TotalSeconds
+        [void][GameShiftNavigation]::ShowWindowAsync($hwnd,9)
+        Start-Sleep -Milliseconds 600
+        if (![GameShiftNavigation]::Visible($hwnd) -or [GameShiftNavigation]::IsIconic($hwnd)) {throw 'Окно не восстановилось'}
+        [GameShiftNavigation]::Verify($hwnd,0,$buttons[0])
+        $stress=[ordered]@{
+            PageVisits=$pagesChecked;ThemeChanges=22;DuplicateRejected=$true
+            GdiBefore=$gdi[1];GdiAfter=$gdi[-1];HandlesBefore=$handles[1];HandlesAfter=$handles[-1]
+            Hidden=$hidden;Restored=$true;IdleSeconds=$duration;IdleCpuPercent=$cpuIdle
+            IdleWorkingSetMiB=($ram|Measure-Object -Average).Average
+        }
+        $pagesChecked=10
     }
 
     if ($Mode -eq 'Tray') {
@@ -73,7 +122,8 @@ public static class GameShiftNavigation {
         }
     }
     $cpu=100*($process.TotalProcessorTime.TotalSeconds-$start)/$clock.Elapsed.TotalSeconds/[Environment]::ProcessorCount
-    [pscustomobject]@{
+    $report=[pscustomobject]@{
+        Stress=$stress
         Mode=$Mode
         PagesChecked=$pagesChecked
         WorkingSetMiB=$process.WorkingSet64/1MB
@@ -83,7 +133,7 @@ public static class GameShiftNavigation {
         PrivateMiB=($samples|Measure-Object -Average).Average
         PeakPrivateMiB=($samples|Measure-Object -Maximum).Maximum
         SizeBytes=(Get-Item -LiteralPath $path).Length
-    } | ConvertTo-Json
+    }
 } finally {
     $process.Refresh()
     if (!$process.HasExited) {
@@ -92,3 +142,13 @@ public static class GameShiftNavigation {
     }
 }
 if ($Mode -ne 'Tray' -and $process.ExitCode -ne 0) {throw 'Приложение вернуло код ошибки'}
+if ($stress) {
+    foreach ($cycle in 1..4) {
+        $again=Start-Process -FilePath $path -PassThru
+        if (!$again.WaitForInputIdle(15000)) {throw 'Повторный запуск завис'}
+        $again.Refresh()
+        if (!$again.Responding -or !$again.CloseMainWindow() -or !$again.WaitForExit(15000) -or $again.ExitCode -ne 0) {throw "Не прошёл повторный запуск $cycle"}
+    }
+    $report.Stress['SuccessfulStarts']=5
+}
+$report | ConvertTo-Json -Depth 4

@@ -20,7 +20,7 @@ vector<vector<S>> actions={
     {L"Измерить трафик",L"Проверить IPv4",L"По программам"},
     {L"Оборудование",L"События Windows",L"Нагрузка по ядрам"},
     {L"До • CSV",L"После • CSV",L"Сравнить",L"Сбросить",L"FPS • 60 с"},
-    {L"Добавить игру",L"Убрать последнюю",L"Автоматический режим"},
+    {L"Добавить игру",L"Удалить профиль",L"Авто • вкл/выкл",L"Исключения"},
     {L"Обновить",L"Восстановить"},
     {L"Сменить тему",L"Открыть папку"},
     {L"GitHub",L"Ошибка",L"Идея",L"Версии",L"Отчёт"}
@@ -32,7 +32,7 @@ SelfPriority priority;
 worker::Session task;
 Transaction<SelfPriority> session{priority};
 Settings settings;
-bool prefsOK=false,enabled=false,suppressed=false,trayOK=false;
+bool prefsOK=false,autoStarted=false,autoPresent=false,suppressed=false,trayOK=false;
 int page=0,jobPage=-1;
 S games,video,loadText,summary,plan=L"Безопасный режим\r\n\r\nЕдинственное изменение — снизить приоритет GameShift с обычного до уровня ниже обычного. Интерфейс может отвечать медленнее. После выхода из последней игры приоритет восстановится.\r\n\r\nЭтот план не меняет другие программы, службы или сетевые настройки.";
 Load meter;
@@ -87,15 +87,18 @@ void checkTask(){
     }
 }
 void scan(){
-    auto prev=games;
-    games=settings.games.empty()?S{}:detect(settings,processes());
+    auto list=processes(&settings);
+    games=detect(settings,list);
+    bool available=settings.automatic&&!detect(settings,list,true).empty();
     checkTask();
-    if(games.empty()){
-        suppressed=false;
-        if(session.active&&!session.blocked)session.restore();
-    }else if(settings.automatic&&!task.active()&&!task.blocked&&!suppressed&&!session.active&&!session.blocked&&prev.empty()){
-        if(!session.start(true)){suppressed=true;summary=L"Автоматический запуск пропущен. Проверьте журнал и исходный приоритет.";}
+    if(games.empty())suppressed=false;
+    if(session.active&&!session.blocked&&(games.empty()||(autoStarted&&!available)))session.restore();
+    if(!session.active)autoStarted=false;
+    if(available&&!autoPresent&&!task.active()&&!task.blocked&&!suppressed&&!session.active&&!session.blocked){
+        autoStarted=session.start(true);
+        if(!autoStarted){suppressed=true;summary=L"Автоматический запуск пропущен. Проверьте журнал и исходный приоритет.";}
     }
+    autoPresent=available;
     refresh();
 }
 void stop(){
@@ -114,6 +117,7 @@ void start(){
     auto before=games;
     if(!ask(games+L"\r\n\r\n"+plan+L"\r\n\r\nПрименить?"))return;
     if(detect(settings,processes())!=before){info(L"Список игр изменился. Повторите проверку.");return;}
+    autoStarted=false;
     if(!session.start(true))info(L"Операция не подтверждена. Проверьте журнал и исходный приоритет.");
     refresh();
 }
@@ -214,7 +218,8 @@ void selectPage(int i){
     case 6:{
         S s=settings.automatic?L"Автоматический режим включён":L"Ручной режим";
         s+=L"\r\nДобавьте саму игру. Для лаунчера и дочерней игры нужны отдельные пути.\r\n\r\n";
-        for(auto& path:settings.games)s+=path+L"\r\n";
+        s+=L"Галочка в «Исключениях» оставляет игру только в ручном режиме. Новые игры при включённом авторежиме попадают в исключения.\r\n\r\n";
+        for(size_t j=0;j<settings.games.size();j++)s+=(settings.excluded(j)?S(L"Только вручную   •   "):S(L"По общему режиму   •   "))+settings.games[j]+L"\r\n";
         show(s);break;
     }
     case 7:show(priority.history()+L"\r\n\r\nФоновая задача   •   последняя операция\r\n"+task.status());SendMessageW(body,EM_SETSEL,WPARAM(-1),-1);SendMessageW(body,WM_VSCROLL,SB_BOTTOM,0);break;
@@ -240,6 +245,19 @@ S comparison(){
     metric(L"p95, мс",&lab::Sample::p95);
     metric(L"p99, мс",&lab::Sample::p99);
     return out+L"\r\nДля FPS и Low больше — лучше. Для времени кадра меньше — лучше. Разница между сериями сама по себе не доказывает эффект оптимизации.\r\n\r\n"+stats();
+}
+int pickProfile(int button){
+    if(settings.games.empty()){info(L"Сначала добавьте игру.");return -1;}
+    auto menu=CreatePopupMenu();if(!menu)return -1;
+    for(size_t i=0;i<settings.games.size();i++){
+        auto label=settings.games[i];
+        for(size_t j=0;(j=label.find(L'&',j))!=S::npos;j+=2)label.insert(j,1,L'&');
+        AppendMenuW(menu,MF_STRING|(button==3&&settings.excluded(i)?MF_CHECKED:0),i+1,label.c_str());
+    }
+    RECT pos{};GetWindowRect(GetDlgItem(win,200+button),&pos);
+    int selected=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,pos.left,pos.bottom,0,win,nullptr);
+    DestroyMenu(menu);
+    return selected>0&&size_t(selected)<=settings.games.size()?selected-1:-1;
 }
 void action(int i){
     if(tracing&&page==jobPage&&((page==5&&i==4)||(page==3&&i==2))){
@@ -311,17 +329,20 @@ void action(int i){
             auto file=choose(win,false);
             if(file.empty())return;
             if(next.games.size()>=64||_wcsicmp(fs::path(file).extension().c_str(),L".exe")||any_of(next.games.begin(),next.games.end(),[&](auto& p){return !_wcsicmp(p.c_str(),file.c_str());})){info(L"Выберите новый EXE. Лимит — 64 профиля.");return;}
+            if(next.automatic)next.manual|=1ull<<next.games.size();
             next.games.push_back(file);
-        }else if(i==1){
-            if(next.games.empty()||!ask(L"Убрать путь из профилей?\r\n"+next.games.back()))return;
-            next.games.pop_back();
+        }else if(i==1||i==3){
+            int j=pickProfile(i);if(j<0)return;
+            S prompt=i==1?L"Убрать игру из списка? Файл останется на диске.":next.excluded(j)?L"Разрешить автоматический режим для этой игры?":L"Оставить для этой игры только ручной режим?";
+            if(!ask(prompt+L"\r\n"+next.games[j]))return;
+            if(i==1)next.eraseGame(j);else next.manual^=1ull<<j;
         }else{
-            if(!next.automatic&&!ask(plan+L"\r\n\r\nПрименять этот план при каждом обнаружении любой добавленной игры, включая будущие профили?"))return;
+            if(!next.automatic&&!ask(plan+L"\r\n\r\nПрименять этот план при запуске игр из текущего списка, кроме исключений?"))return;
             next.automatic=!next.automatic;
         }
         savePrefs(next);
         if(i==2&&!settings.automatic)stop();
-        games.clear();scan();selectPage(6);
+        autoPresent=false;scan();selectPage(6);
     }else if(page==8){
         if(!i){auto next=settings;next.dark=!next.dark;savePrefs(next);theme.init(win,settings.dark);layout();}
         else if(home().is_absolute())ShellExecuteW(win,L"open",home().c_str(),nullptr,nullptr,SW_SHOW);

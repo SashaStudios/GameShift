@@ -38,4 +38,6 @@ int main(){
     if(live.addLive(0,L"A",run))return 15;
     run.seconds=60;run.p99=0;
     if(live.addLive(1,L"A",run))return 16;
+    if(!columns(string(257,',')).empty()||!columns(string(65537,'X')).empty())return 17;
+    if(analyze(vector<double>(1000,1e-310)))return 18;
 }

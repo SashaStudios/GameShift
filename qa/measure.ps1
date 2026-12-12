@@ -32,6 +32,18 @@ public static class GameShiftNavigation {
         IntPtr result;
         if(SendMessageTimeoutW(h,273,(IntPtr)id,GetDlgItem(h,id),2,6000,out result)==IntPtr.Zero)throw new Exception("Timeout "+id);
     }
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int height,bool repaint);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out Rect rect);
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left,top,right,bottom; }
+    public static void Dashboard(IntPtr h) {
+        if (!IsWindowVisible(GetDlgItem(h,94)) || !IsWindowVisible(GetDlgItem(h,95)) || Read(GetDlgItem(h,94)).Length==0)
+            throw new Exception("Dashboard");
+        Command(h,94);
+        if(!Read(GetDlgItem(h,91)).StartsWith(Read(GetDlgItem(h,106))) || IsWindowVisible(GetDlgItem(h,95)))
+            throw new Exception("Profiles");
+        Verify(h,0,3);
+    }
     static string Read(IntPtr h) {
         var text=new StringBuilder(256);
         IntPtr result;
@@ -55,6 +67,36 @@ public static class GameShiftNavigation {
 '@
         $buttons=@(3,3,4,4,3,6,4,2,3,5)
         $hwnd=$process.MainWindowHandle
+        if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+            Add-Type -AssemblyName System.Drawing
+            function Save-GameShiftWindow([string]$name,[int]$width,[int]$height) {
+                [void][GameShiftNavigation]::MoveWindow($hwnd,0,0,$width,$height,$true)
+                Start-Sleep -Milliseconds 500
+                $rect=[GameShiftNavigation+Rect]::new()
+                if (![GameShiftNavigation]::GetClientRect($hwnd,[ref]$rect)) {throw 'Нет размеров окна'}
+                $bitmap=[Drawing.Bitmap]::new($rect.right,$rect.bottom,[Drawing.Imaging.PixelFormat]::Format24bppRgb)
+                try {
+                    $graphics=[Drawing.Graphics]::FromImage($bitmap)
+                    try {
+                        $dc=$graphics.GetHdc()
+                        try {
+                            if (![GameShiftNavigation]::PrintWindow($hwnd,$dc,1)) {throw 'Окно не отрисовано'}
+                        } finally { $graphics.ReleaseHdc($dc) }
+                    } finally { $graphics.Dispose() }
+                    $bitmap.Save((Join-Path $PWD $name),[Drawing.Imaging.ImageFormat]::Png)
+                } finally { $bitmap.Dispose() }
+            }
+            [GameShiftNavigation]::Dashboard($hwnd)
+            Save-GameShiftWindow 'GameShift-Dark.png' 1120 740
+            [GameShiftNavigation]::Verify($hwnd,8,3)
+            [GameShiftNavigation]::Command($hwnd,200)
+            [GameShiftNavigation]::Verify($hwnd,0,3)
+            Save-GameShiftWindow 'GameShift-Light.png' 970 590
+            [GameShiftNavigation]::Verify($hwnd,8,3)
+            [GameShiftNavigation]::Command($hwnd,200)
+            [GameShiftNavigation]::Verify($hwnd,0,3)
+            [void][GameShiftNavigation]::MoveWindow($hwnd,0,0,1120,740,$true)
+        }
         $gdi=@()
         $handles=@()
         foreach ($round in 1..22) {
@@ -106,7 +148,7 @@ public static class GameShiftNavigation {
         if (![GameShiftNavigation]::Visible($hwnd) -or [GameShiftNavigation]::IsIconic($hwnd)) {throw 'Окно не восстановилось'}
         [GameShiftNavigation]::Verify($hwnd,0,$buttons[0])
         $stress=[ordered]@{
-            PageVisits=$pagesChecked;ThemeChanges=22;DuplicateRejected=$true
+            PageVisits=$pagesChecked;ThemeChanges=$(if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {24} else {22});DuplicateRejected=$true
             GdiBefore=$gdi[1];GdiAfter=$gdi[-1];HandlesBefore=$handles[1];HandlesAfter=$handles[-1]
             Hidden=$hidden;Restored=$true;IdleSeconds=$duration;IdleCpuPercent=$cpuIdle
             ConnectionsChecked=$true;PrivateSamples=$privateSamples.Count

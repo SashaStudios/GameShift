@@ -23,15 +23,17 @@ inline optional<Sample> analyze(vector<double> ms){
         auto n=(ms.size()+scale-1)/scale;
         return 1000.*n/accumulate(ms.end()-n,ms.end(),0.);
     };
+    if(!isfinite(ms.size()/sec)||!isfinite(tail(100))||!isfinite(tail(1000)))return {};
     return Sample{ms.size()/sec,mid,ms[size_t(ceil(ms.size()*.95))-1],ms[size_t(ceil(ms.size()*.99))-1],
         tail(100),tail(1000),sec,size_t(ms.end()-upper_bound(ms.begin(),ms.end(),max(50.,3*mid)))};
 }
 inline vector<string> columns(string line){
+    if(line.size()>65536)return {};
     if(!line.empty()&&line.back()=='\r')line.pop_back();
     vector<string> out(1);bool quoted=false;
     for(char c:line){
         if(c=='"')quoted=!quoted;
-        else if(c==','&&!quoted)out.emplace_back();
+        else if(c==','&&!quoted){if(out.size()>=256)return {};out.emplace_back();}
         else out.back()+=c;
     }
     if(quoted)return {};

@@ -36,6 +36,7 @@ int wmain(int argc,wchar_t** argv){
     CHECK(!action.stop()&&action.blocked&&GetPriorityClass(current)==IDLE_PRIORITY_CLASS);
     CHECK(!action.inspect());
     CHECK(SetPriorityClass(current,NORMAL_PRIORITY_CLASS)&&action.inspect());
+    for(int cycle=0;cycle<10;++cycle){
     auto exe=trace::self();
     S cmd=L"\""+exe+L"\" --owner "+to_wstring(target.pid)+L" "+to_wstring(target.stamp);
     STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
@@ -50,6 +51,7 @@ int wmain(int argc,wchar_t** argv){
         Sleep(50);
     }
     CHECK(recovered);
+    }
     CHECK(saveFile(file,"bad")&&!action.inspect()&&!action.start(target,true));
     CHECK(GetPriorityClass(current)==NORMAL_PRIORITY_CLASS);
     fs::remove(file);fs::remove(folder);

@@ -241,8 +241,8 @@ S comparison(){
     auto format=[](lab::Series::Range r){
         return num(r.middle,2)+L" ["+num(r.minimum,2)+L" – "+num(r.maximum,2)+L"]";
     };
-    auto metric=[&](S label,double lab::Sample::*field){
-        auto a=series.range(0,field),b=series.range(1,field);
+    auto metric=[&](S label,double lab::Sample::*member){
+        auto a=series.range(0,member),b=series.range(1,member);
         double change=100.*(b.middle/a.middle-1.);
         out+=label+L"    "+format(a)+L" → "+format(b)+L"    ("+
              (change>0?L"+":L"")+num(change,2)+L"%)\r\n";

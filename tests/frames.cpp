@@ -28,4 +28,14 @@ int main(){
     if(data.add(duplicate,0,"duplicate"))return 9;
     data.runs[1]=data.runs[0];
     if(data.delta()!=0.)return 10;
+    auto run=*s;run.seconds=60;
+    if(data.addLive(0,L"A",run))return 11;
+    Series live;
+    for(int i=0;i<6;i++)if(!live.addLive(i%2,L"A",run))return 12;
+    if(live.delta()!=0||live.addLive(1,L"B",run)||live.addLive(-1,L"A",run))return 13;
+    if(live.add(duplicate,1,"unused"))return 14;
+    run.seconds=56;
+    if(live.addLive(0,L"A",run))return 15;
+    run.seconds=60;run.p99=0;
+    if(live.addLive(1,L"A",run))return 16;
 }

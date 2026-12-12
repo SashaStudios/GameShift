@@ -1,3 +1,4 @@
+#include "latency.hpp"
 #pragma once
 #include "../profiles/games.hpp"
 inline map<ULONG64,MIB_IF_ROW2> interfaces(){
@@ -47,18 +48,23 @@ inline S ping(S address){
     if(InetPtonW(AF_INET,address.c_str(),&dest)!=1||!dest.S_un.S_addr||dest.S_un.S_un_b.s_b1>=224)return L"Введите IPv4-адрес одного узла.";
     HANDLE h=IcmpCreateFile();
     if(h==INVALID_HANDLE_VALUE)return L"ICMP недоступен.";
-    vector<double> samples; int timeout=0;
+    vector<double> samples;vector<int> replies; int timeout=0;
     for(int i=0;i<10;i++){
         char data[]="GameShift"; Bytes reply(sizeof(ICMP_ECHO_REPLY)+64);
         DWORD n=IcmpSendEcho(h,dest.S_un.S_addr,data,sizeof(data),nullptr,reply.data(),DWORD(reply.size()),800);
         auto r=reinterpret_cast<PICMP_ECHO_REPLY>(reply.data());
         if(n&&r->Status==IP_SUCCESS&&r->Address==dest.S_un.S_addr)samples.push_back(r->RoundTripTime);
         else if(!n&&GetLastError()==IP_REQ_TIMED_OUT)timeout++;
+        replies.push_back(n&&r->Status==IP_SUCCESS&&r->Address==dest.S_un.S_addr?int(r->RoundTripTime):-1);
         Sleep(150);
     }
     IcmpCloseHandle(h);
     if(samples.empty())return L"Нет ответов ICMP. Возможна фильтрация. Потери не определены.";
     S s=L"ICMP   •   ответов "+to_wstring(samples.size())+L" из 10\r\nСреднее время "+num(accumulate(samples.begin(),samples.end(),0.)/samples.size(),1)+L" мс    Пик "+num(*max_element(samples.begin(),samples.end()))+L" мс";
+    if(auto stats=latency::describe(replies)){
+        s+=L"\r\nМедиана   "+num(stats->median,1)+L" мс\r\nСредняя разница соседних ответов   ";
+        s+=stats->variation?num(*stats->variation,1)+L" мс":L"нет соседних ответов";
+    }
     if(samples.size()+timeout==10)s+=L"\r\nБез ответа за 800 мс   "+num(timeout*10)+L"%";
     return s+L"\r\nЭто проверка выбранного узла. Задержка игры может отличаться.";
 }

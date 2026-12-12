@@ -1,3 +1,4 @@
+#include "../performance/background.hpp"
 #include "style.hpp"
 #include "../performance/live.hpp"
 #include "../services/tasks.hpp"
@@ -14,7 +15,7 @@ const wchar_t* pages[]={L"Главная",L"Оптимизация",L"Проце
 vector<vector<S>> actions={
     {L"Оптимизировать",L"Проверить компьютер",L"Восстановить"},
     {L"Применить план",L"Восстановить"},
-    {L"Обновить процессы",L"Службы",L"Задачи"},
+    {L"По памяти",L"Службы",L"Задачи",L"Нагрузка • 3 с"},
     {L"Измерить трафик",L"Проверить IPv4",L"По программам"},
     {L"Оборудование",L"События Windows",L"Нагрузка по ядрам"},
     {L"До • CSV",L"После • CSV",L"Сравнить",L"Сбросить",L"FPS • 60 с"},
@@ -35,6 +36,14 @@ S games,video,loadText,summary,plan=L"Безопасный режим\r\n\r\nЕ�
 Load meter;
 lab::Series series;
 future<S> job;
+array<S,10> results;
+bool tracing=false;
+UINT taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
+void show(S);
+void displayResult(S result){
+    results[page]=move(result);
+    show(results[page]);
+}
 NOTIFYICONDATAW tray{sizeof(tray)};
 void info(S s){MessageBoxW(win,s.c_str(),L"GameShift",MB_OK|MB_ICONINFORMATION);}
 bool ask(S s){return MessageBoxW(win,s.c_str(),L"GameShift",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES;}
@@ -46,9 +55,9 @@ void refresh(){
     SetWindowTextW(statusBar,(S(pages[page])+L"     /     "+state).c_str());
     if(page==0&&IsWindowVisible(win))show(L"ИГРОВОЙ ПРОФИЛЬ\r\n"+(games.empty()?S(L"Нет обнаруженных игр"):games)+L"\r\n\r\nПРОЦЕССОР\r\n"+cpu()+L"\r\n\r\nВИДЕО\r\n"+video+L"\r\nНАГРУЗКА\r\n"+loadText+L"\r\n\r\n"+(summary.empty()?L"Для проверки памяти, платы и экрана запустите диагностику.":summary));
 }
-void schedule(S (*fn)()){
+template<class F> void schedule(F fn){
     if(job.valid()){info(L"Дождитесь окончания предыдущей проверки.");return;}
-    jobPage=page;show(L"Идёт проверка…");
+    jobPage=page;displayResult(L"Идёт проверка…");
     job=async(launch::async,[fn](){
         auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         if(FAILED(hr))return S(L"Служба COM недоступна.");
@@ -123,11 +132,12 @@ S stats(){
     return s+L"\r\nЗагрузите по три разных записи для каждой серии. Выберите один процесс и одну цепочку вывода в каждом CSV. Длительности должны отличаться не более чем на 5%.";
 }
 void selectPage(int i){
-    if(i!=page)jobPage=-1;
+
     page=i;layout();refresh();
+    if(!results[page].empty()){show(results[page]);return;}
     switch(page){
     case 1:show(plan);break;
-    case 2:show(background());break;
+    case 2:if(job.valid())show(L"Дождитесь завершения проверки.");else schedule(background);break;
     case 3:show(L"Введите IPv4 выбранного узла в поле выше. Кнопка проверки отправит 10 запросов ICMP. Для локального измерения трафика адрес не требуется.");break;
     case 4:show(summary.empty()?L"Выберите проверку. Параметры оборудования останутся без изменений.":summary);break;
     case 5:show(stats());break;
@@ -142,13 +152,37 @@ void selectPage(int i){
     case 9:show(L"GameShift   /   0.1 preview\r\nSasha Studios\r\n\r\nСборка для проверки. История изменений доступна на GitHub. Кнопка «Версии» открывает страницу выпусков без установки.\r\n\r\nКонфиденциальность\r\nТелеметрии нет. Отчёт сохраняется локально после просмотра. Формы GitHub публичны. Не публикуйте личные данные, пути и полные журналы.");break;
     }
 }
+S comparison(){
+    S out=L"Сравнение серий   •   до → после\\r\\nМедиана и диапазон от минимума до максимума\\r\\n\\r\\n";
+    auto format=[](lab::Series::Range r){
+        return num(r.middle,2)+L" ["+num(r.minimum,2)+L" – "+num(r.maximum,2)+L"]";
+    };
+    auto metric=[&](S label,double lab::Sample::*field){
+        auto a=series.range(0,field),b=series.range(1,field);
+        double change=100.*(b.middle/a.middle-1.);
+        out+=label+L"    "+format(a)+L" → "+format(b)+L"    ("+
+             (change>0?L"+":L"")+num(change,2)+L"%)\\r\\n";
+    };
+    metric(L"FPS",&lab::Sample::fps);
+    metric(L"1% Low",&lab::Sample::low);
+    metric(L"0,1% Low",&lab::Sample::rare);
+    metric(L"Кадр, мс",&lab::Sample::median);
+    metric(L"p95, мс",&lab::Sample::p95);
+    metric(L"p99, мс",&lab::Sample::p99);
+    return out+L"\\r\\nДля FPS и Low больше — лучше. Для времени кадра меньше — лучше. Разница между сериями сама по себе не доказывает эффект оптимизации.\\r\\n\\r\\n"+stats();
+}
 void action(int i){
+    if(tracing&&page==jobPage&&((page==5&&i==4)||(page==3&&i==2))){
+        trace::cancel=true;displayResult(L"Останавливаю замер…");return;
+    }
+    if(job.valid()&&page>=2&&page<=5){info(L"Дождитесь окончания проверки.");return;}
     if((page==3&&i==2)||(page==5&&i==4)){
         if(job.valid()){info(L"Дождитесь окончания другого замера.");return;}
         bool frames=page==5;
         if(!ask(frames?L"Начать замер DXGI на 60 секунд? Переключитесь в игру. Результат появится здесь.":L"Измерить трафик процессов за 5 секунд? Содержимое пакетов и адреса не сохраняются."))return;
-        trace::cancel=false;jobPage=page;
-        show(frames?L"Идёт запись DXGI. Переключитесь в игру на 60 секунд.":L"Измерение трафика по процессам…");
+        trace::cancel=false;jobPage=page;tracing=true;
+        actions[page][i]=L"Остановить";layout();
+        displayResult(frames?L"Идёт запись DXGI. Переключитесь в игру на 60 секунд.":L"Измерение трафика по процессам…");
         job=async(launch::async,[prefs=settings,frames]()->S{
             try{return trace::measure(prefs,frames);}catch(...){return L"Не удалось выполнить измерение.";}
         });return;
@@ -158,12 +192,13 @@ void action(int i){
         else if(i==0)start();
         else if(page==0&&i==1){selectPage(4);schedule(hardware);}
         else {stop();if(page==7)selectPage(7);}
-    }else if(page==2)schedule(i==0?background:i==1?services:taskList);
+    }else if(page==2&&i==3)schedule([prefs=settings]{return activityReport(prefs);});
+    else if(page==2)schedule(i==0?background:i==1?services:taskList);
     else if(page==3){
         if(!i)schedule(traffic);
         else if(!job.valid()){
             wchar_t address[64]{};GetWindowTextW(field,address,64);
-            jobPage=page;show(L"Ожидание ответов ICMP…");job=async(launch::async,ping,S(address));
+            jobPage=page;displayResult(L"Ожидание ответов ICMP…");job=async(launch::async,ping,S(address));
         }
     }else if(page==4)schedule(i==0?hardware:i==1?doctor:counters);
     else if(page==5){
@@ -177,10 +212,10 @@ void action(int i){
             auto d=series.delta();
             if(!d){info(L"Проверьте число повторений и длительность записей.");return;}
             if(ask(L"Игра, сцена, настройки, драйвер, питание и условия совпадали?"))
-                show(L"Изменение медианы FPS   "+num(*d,2)+L"%\r\n\r\n"+stats());
+                displayResult(comparison());
             return;
         }else series={};
-        show(stats());
+        displayResult(stats());
     }else if(page==6){
         Settings next=settings;
         if(i==0){
@@ -213,6 +248,11 @@ void action(int i){
     }
 }
 LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
+    if(taskbarCreated&&msg==taskbarCreated&&tray.hWnd==h){
+        trayOK=Shell_NotifyIconW(NIM_ADD,&tray)!=FALSE;
+        if(!trayOK&&!IsWindowVisible(h))ShowWindow(h,SW_RESTORE);
+        return 0;
+    }
     switch(msg){
     case WM_CREATE:{
         win=h;theme.init(win,settings.dark);
@@ -233,9 +273,17 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     }
     case WM_TIMER:
         if(job.valid()&&job.wait_for(chrono::seconds(0))==future_status::ready){
-            auto s=job.get();
+            S s;
+            try{s=job.get();}catch(...){s=L"Проверка завершилась с ошибкой. Повторите замер.";}
+            if(tracing){
+                tracing=false;
+                actions[3][2]=L"По программам";actions[5][4]=L"FPS • 60 с";
+                layout();
+            }
+            results[jobPage]=s;
             if(jobPage==4)summary=s.substr(0,2000);
             if(jobPage==page)show(s);
+            jobPage=-1;
         }
         if(IsWindowVisible(h)&&page==0)loadText=meter.sample();
         if(!settings.games.empty()&&(settings.automatic||session.active||(IsWindowVisible(h)&&page==0)))scan();

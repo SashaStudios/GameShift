@@ -78,6 +78,7 @@ struct Entry {
     Phase phase=Phase::idle;
     string key;
     string bytes;
+    uint64_t changed=0;
     bool load(){
         error_code ec;
         if(!journal().is_absolute())return false;
@@ -88,15 +89,16 @@ struct Entry {
         auto at=bytes.rfind(' ');
         if(at==string::npos||bytes.substr(at+1)!=to_string(SelfPriority::hash(bytes.substr(0,at))))return false;
         istringstream in(bytes.substr(0,at));string version,extra;int value=0;
-        if(!(in>>version>>key>>target.kind>>target.pid>>target.stamp>>value)||in>>extra||
-           version!="v2-normal-below"||key.size()!=38||!target.pid||!target.stamp||
+        if(!(in>>version>>key>>target.kind>>target.pid>>target.stamp>>value>>changed)||in>>extra||
+           version!="v2-normal-below"||key.size()!=38||!changed||!target.pid||!target.stamp||
            supported(target.kind).empty()||value<1||value>6)return false;
         phase=Phase(value);return true;
     }
     bool update(Phase next){
         if(!bytes.empty()&&readFile(journal(),512)!=bytes)return false;
+        FILETIME time{};GetSystemTimeAsFileTime(&time);changed=ticks(time);
         ostringstream out;
-        out<<"v2-normal-below "<<key<<" "<<target.kind<<" "<<target.pid<<" "<<target.stamp<<" "<<int(next);
+        out<<"v2-normal-below "<<key<<" "<<target.kind<<" "<<target.pid<<" "<<target.stamp<<" "<<int(next)<<" "<<changed;
         auto body=out.str();
         auto data=body+" "+to_string(SelfPriority::hash(body));
         if(!saveFile(journal(),data)||readFile(journal(),512)!=data)return false;
@@ -234,6 +236,13 @@ struct Session {
     }
     S status()const{
         S id=entry.target.pid?L"   PID "+to_wstring(entry.target.pid):L"";
+        FILETIME time{DWORD(entry.changed),DWORD(entry.changed>>32)},local{};
+        SYSTEMTIME t{};
+        if(entry.changed&&FileTimeToLocalFileTime(&time,&local)&&FileTimeToSystemTime(&local,&t)){
+            wchar_t stamp[48]{};
+            swprintf_s(stamp,L"   %02u.%02u.%04u %02u:%02u:%02u",t.wDay,t.wMonth,t.wYear,t.wHour,t.wMinute,t.wSecond);
+            id+=stamp;
+        }
         if(blocked)return L"Фоновая задача"+id+L"   •   откат не подтверждён. Проверьте приоритет вручную. Новые изменения заблокированы.";
         if(active())return L"Снижен приоритет "+fs::path(supported(entry.target.kind)).filename().wstring()+id;
         if(entry.phase==Phase::restored)return L"Обычный приоритет подтверждён"+id;

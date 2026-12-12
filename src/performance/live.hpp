@@ -35,12 +35,13 @@ inline S error(DWORD code){
     if(code==ERROR_ACCESS_DENIED)return L"Windows не разрешила запись ETW. Права не повышались. Для кадров доступен импорт CSV.";
     return L"Нет достоверного результата ETW. Код Windows "+to_wstring(code)+L". Проверьте доступность поставщика и потери событий.";
 }
-inline S measure(const Settings& prefs,bool frames){
+struct Recording { S path; optional<lab::Sample> sample; };
+inline S measure(const Settings& prefs,bool frames,Recording& recording){
     auto before=processes();Reader reader;S gameName;
     if(frames){
         for(auto& p:before)if(!detect(prefs,{p}).empty()){
             if(reader.game)return L"Для измерения оставьте один активный процесс из игровых профилей.";
-            reader.game=p.pid;gameName=p.name;
+            reader.game=p.pid;gameName=p.name;recording.path=p.path;
         }
         if(!reader.game)return L"Добавьте EXE игры в профили и запустите её.";
     }
@@ -76,6 +77,7 @@ inline S measure(const Settings& prefs,bool frames){
         if(identify(reader.game).empty())return L"Игра завершилась или процесс изменился. Замер отклонён.";
         auto sample=reader.stream.metrics(double(hz.QuadPart));
         if(!sample)return L"Нужна одна цепочка DXGI и минимум 1000 корректных интервалов. Возможны другая графическая API, несколько окон или недостаток кадров.";
+        recording.sample=sample;
         auto r=*sample;
         return gameName+L"    •    DXGI Present    "+num(r.seconds,1)+L" с\r\n\r\nСредний FPS    "+num(r.fps,2)+L"\r\n1% Low    "+num(r.low,2)+L"\r\n0,1% Low    "+num(r.rare,2)+L"\r\nМедиана    "+num(r.median,2)+L" мс\r\np95    "+num(r.p95,2)+L" мс\r\np99    "+num(r.p99,2)+L" мс\r\nДлинные кадры    "+to_wstring(r.stalls)+L"\r\n\r\nУчтены успешные вызовы Present. Число фактически показанных кадров может отличаться.";
     }

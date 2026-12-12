@@ -40,7 +40,7 @@ inline S traffic(){
         for(auto& p:list)if(p.pid==pid)name=p.name;
         s+=name+L"    PID "+num(pid)+L"    × "+num(k)+L"\r\n";
     }
-    return s+L"\r\nТрафик отдельных программ недоступен. Политики QoS и брандмауэра не менялись.";
+    return s+L"\r\nДля замера по процессам нажмите «По программам». Политики QoS и брандмауэра не менялись.";
 }
 inline S ping(S address){
     IN_ADDR dest{};

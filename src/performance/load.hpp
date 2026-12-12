@@ -2,18 +2,34 @@
 #include "../core/windows.hpp"
 struct Load {
     uint64_t idle=0,total=0,self=0,last=0;
+    double system=-1,app=-1,ram=-1;
+    S used,working;
     S sample(){
+        system=app=ram=-1;
+        used=working=L"Нет данных";
+        MEMORYSTATUSEX m{sizeof(m)};
+        if(GlobalMemoryStatusEx(&m)&&m.ullTotalPhys){
+            ram=100.*(m.ullTotalPhys-m.ullAvailPhys)/m.ullTotalPhys;
+            used=num((m.ullTotalPhys-m.ullAvailPhys)/1073741824.,1)+L" из "+num(m.ullTotalPhys/1073741824.,1)+L" ГиБ";
+        }
         FILETIME a,b,c,d,e,f,g; S s=L"CPU   н/д"; auto now=GetTickCount64();
         PROCESS_MEMORY_COUNTERS pm{sizeof(pm)};
         if(GetSystemTimes(&a,&b,&c)&&GetProcessTimes(GetCurrentProcess(),&d,&e,&f,&g)){
             auto i=ticks(a),t=ticks(b)+ticks(c),p=ticks(f)+ticks(g);
             if(last&&t>total&&i>=idle&&t-total>=i-idle&&now>last){
-                if(GetActiveProcessorGroupCount()==1)s=L"CPU   "+num(100.*(1.-double(i-idle)/(t-total)),1)+L"%";
-                s+=L"      GameShift   "+num(double(p-self)/100./(now-last)/GetActiveProcessorCount(ALL_PROCESSOR_GROUPS),3)+L"% CPU";
+                if(GetActiveProcessorGroupCount()==1){
+                    system=100.*(1.-double(i-idle)/(t-total));
+                    s=L"CPU   "+num(system,1)+L"%";
+                }
+                app=double(p-self)/100./(now-last)/GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+                s+=L"      GameShift   "+num(app,3)+L"% CPU";
             }
             idle=i;total=t;self=p;last=now;
         }
-        if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))s+=L"    •    рабочий набор "+num(pm.WorkingSetSize/1048576.,1)+L" МиБ";
+        if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm))){
+            working=num(pm.WorkingSetSize/1048576.,1)+L" МиБ";
+            s+=L"    •    рабочий набор "+working;
+        }
         return s+L"\r\n"+memory();
     }
 };

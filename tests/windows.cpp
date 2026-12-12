@@ -14,6 +14,20 @@ int main(){
     VERIFY(b.load()&&a.json()==b.json())
     VERIFY(detect(b,{{12,1,L"game",L"E:\\other\\game.exe",11,20}}).empty())
     VERIFY(detect(b,{{12,1,L"game",a.games[0],11,20},{13,1,L"game",a.games[1],15,20}})==L"game (12), game (13)")
+    b.manual=1;
+    VERIFY(saveFile(b.path,b.json())&&b.load()&&b.manual==1)
+    VERIFY(detect(b,{{12,1,L"game",a.games[0],11,20},{13,1,L"game",a.games[1],15,20}},true)==L"game (13)")
+    b.eraseGame(0);
+    VERIFY(b.manual==0&&b.games.size()==1&&b.games.front()==a.games.back())
+    b.manual=2;
+    VERIFY(saveFile(b.path,b.json())&&!b.load())
+    b.games.resize(64,a.games.front());b.manual=1ull<<63;
+    b.eraseGame(62);
+    VERIFY(b.manual==(1ull<<62))
+    Settings live;wchar_t path[4096]{};
+    VERIFY(GetModuleFileNameW(nullptr,path,DWORD(size(path))))
+    live.games={path};
+    VERIFY(!detect(live,processes(&live)).empty())
     VERIFY(saveFile(a.path,"{broken")&&!a.load())
     advisor::Rule r{L"A",L"B",L"C",L"D",L"fixture",L"menu",L"test",L"if",L"risk",L"https://example.invalid",L"test"};
     VERIFY(advisor::lookup({r},L"A",L"B",L"C",L"E").find(L"fixture")==S::npos)

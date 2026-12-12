@@ -2,7 +2,7 @@
 #include "../core/windows.hpp"
 inline S report(bool blocked,bool active){
     MEMORYSTATUSEX m{sizeof(m)};
-    S text=L"GameShift 0.1 preview   •   Sasha Studios\r\n";
+    S text=L"GameShift 0.2 preview   •   Sasha Studios\r\n";
     text+=L"Логических процессоров   "+num(GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
     if(GlobalMemoryStatusEx(&m))text+=L"\r\nДоступный системе объём ОЗУ   "+num(m.ullTotalPhys/1073741824.,1)+L" ГиБ";
     text+=L"\r\nСостояние сессии   ";

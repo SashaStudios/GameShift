@@ -23,6 +23,13 @@
 #include <icmpapi.h>
 #include <pdh.h>
 #include <pdhmsg.h>
+#include <wmistr.h>
+#include <evntrace.h>
+#include <evntcons.h>
+#include <taskschd.h>
+#include <powrprof.h>
+#include <atomic>
+#include <cstring>
 #include <algorithm>
 #include <numeric>
 #include <array>

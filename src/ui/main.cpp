@@ -1,3 +1,4 @@
+#include "../network/connections.hpp"
 #include "../performance/results.hpp"
 #include "../recovery/worker.hpp"
 #include "../performance/background.hpp"
@@ -18,7 +19,7 @@ vector<vector<S>> actions={
     {L"Оптимизировать",L"Проверить компьютер",L"Восстановить"},
     {L"Безопасный",L"Фоновая задача",L"Восстановить"},
     {L"По памяти",L"Службы",L"Задачи",L"Нагрузка • 3 с"},
-    {L"Измерить трафик",L"Проверить IPv4",L"По программам"},
+    {L"Измерить трафик",L"Проверить IPv4",L"По программам",L"Соединения"},
     {L"Оборудование",L"События Windows",L"Нагрузка по ядрам"},
     {L"До • CSV",L"После • CSV",L"Сравнить",L"Сбросить",L"FPS • 60 с",L"Экспорт"},
     {L"Добавить игру",L"Удалить профиль",L"Авто • вкл/выкл",L"Исключения"},
@@ -217,7 +218,7 @@ void selectPage(int i){
     switch(page){
     case 1:show(taskDetails());break;
     case 2:if(job.valid())show(L"Дождитесь завершения проверки.");else schedule(background);break;
-    case 3:show(L"Введите IPv4 выбранного узла в поле выше. Кнопка проверки отправит 10 запросов ICMP. Для локального измерения трафика адрес не требуется.");break;
+    case 3:show(L"Введите IPv4 выбранного узла в поле выше. Кнопка проверки отправит 10 запросов ICMP. Для локального измерения трафика адрес не требуется. «Соединения» показывает TCP и UDP по приложениям для IPv4 и IPv6. «По программам» измеряет скорость, если Windows разрешает сбор событий.");break;
     case 4:show(summary.empty()?L"Выберите проверку. Параметры оборудования останутся без изменений.":summary);break;
     case 5:show(stats());break;
     case 6:{
@@ -229,7 +230,7 @@ void selectPage(int i){
     }
     case 7:show(priority.history()+L"\r\n\r\nФоновая задача   •   последняя операция\r\n"+task.status());SendMessageW(body,EM_SETSEL,WPARAM(-1),-1);SendMessageW(body,WM_VSCROLL,SB_BOTTOM,0);break;
     case 8:show(L"Настройки и пути игр хранятся на этом компьютере. Сворачивание переносит окно в трей. Закрытие завершает сессию. Автоматический режим включается в игровых профилях.");break;
-    case 9:show(L"GameShift   /   0.3 preview\r\nSasha Studios\r\n\r\nСборка для проверки. История изменений доступна на GitHub. Кнопка «Версии» открывает страницу выпусков без установки.\r\n\r\nКонфиденциальность\r\nТелеметрии нет. Отчёт сохраняется локально после просмотра. Формы GitHub публичны. Не публикуйте личные данные, пути и полные журналы.");break;
+    case 9:show(L"GameShift   /   0.4 preview\r\nSasha Studios\r\n\r\nСборка для проверки. История изменений доступна на GitHub. Кнопка «Версии» открывает страницу выпусков без установки.\r\n\r\nКонфиденциальность\r\nТелеметрии нет. Отчёт сохраняется локально после просмотра. Формы GitHub публичны. Не публикуйте личные данные, пути и полные журналы.");break;
     }
 }
 S comparison(){
@@ -333,7 +334,8 @@ void action(int i){
     }else if(page==2&&i==3)schedule([prefs=settings]{return activityReport(prefs);});
     else if(page==2)schedule(i==0?background:i==1?services:taskList);
     else if(page==3){
-        if(!i)schedule(traffic);
+        if(i==3)schedule([prefs=settings]{return connections::report(prefs);});
+        else if(!i)schedule(traffic);
         else if(!job.valid()){
             wchar_t address[64]{};GetWindowTextW(field,address,64);
             jobPage=page;displayResult(L"Ожидание ответов ICMP…");job=async(launch::async,ping,S(address));
@@ -407,7 +409,7 @@ void action(int i){
             if(ask(text+L"\r\n\r\nСохранить этот отчёт в папке GameShift?"))info(exportReport(text)?L"Отчёт сохранён. Папка доступна в настройках.":L"Ошибка записи отчёта.");
         }else{
             S url=L"https://github.com/SashaStudios/GameShift";
-            const wchar_t* suffix[]={L"",L"/issues/new?title=Bug%200.3",L"/issues/new?title=Idea%200.3",L"/releases"};
+            const wchar_t* suffix[]={L"",L"/issues/new?title=Bug%200.4",L"/issues/new?title=Idea%200.4",L"/releases"};
             ShellExecuteW(win,L"open",(url+suffix[i]).c_str(),nullptr,nullptr,SW_SHOW);
         }
     }
@@ -459,8 +461,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             if(jobPage==page)show(s);
             jobPage=-1;
         }
-        if(IsWindowVisible(h)&&page==0)loadText=meter.sample();
-        if(!settings.games.empty()&&(settings.automatic||session.active||task.active()||(IsWindowVisible(h)&&page==0)))scan();
+        if(!IsIconic(h)&&IsWindowVisible(h)&&page==0)loadText=meter.sample();
+        if(!settings.games.empty()&&(settings.automatic||session.active||task.active()||(!IsIconic(h)&&IsWindowVisible(h)&&page==0)))scan();
         else if(IsWindowVisible(h)&&page==0)refresh();
         return 0;
     case WM_COMMAND:
@@ -480,7 +482,12 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         auto r=reinterpret_cast<RECT*>(lp);theme.init(h,settings.dark);
         SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER);layout();return 0;
     }
-    case WM_SIZE:if(wp==SIZE_MINIMIZED&&trayOK)ShowWindow(h,SW_HIDE);else if(body)layout();return 0;
+    case WM_SIZE:
+        if(wp==SIZE_MINIMIZED){
+            if(trayOK)ShowWindow(h,SW_HIDE);
+            theme.target.Reset();
+        }else if(body)layout();
+        return 0;
     case trayEvent:
         if(lp==WM_LBUTTONUP||lp==WM_RBUTTONUP){ShowWindow(h,SW_RESTORE);SetForegroundWindow(h);}
         return 0;
@@ -506,7 +513,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
     if(!RegisterClassW(&c))return 2;
     int d=GetDpiForSystem();
-    auto h=CreateWindowW(c.lpszClassName,L"GameShift   •   Sasha Studios   /   0.3 preview",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT, min(MulDiv(1120,d,96),GetSystemMetrics(SM_CXSCREEN)),min(MulDiv(740,d,96),GetSystemMetrics(SM_CYSCREEN)),nullptr,nullptr,instance,nullptr);
+    auto h=CreateWindowW(c.lpszClassName,L"GameShift   •   Sasha Studios   /   0.4 preview",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT, min(MulDiv(1120,d,96),GetSystemMetrics(SM_CXSCREEN)),min(MulDiv(740,d,96),GetSystemMetrics(SM_CYSCREEN)),nullptr,nullptr,instance,nullptr);
     if(!h)return 3;
     ShowWindow(h,SW_SHOW);refresh();
     MSG m{};

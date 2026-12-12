@@ -15,7 +15,7 @@ struct SelfPriority {
     }
     bool allowed(){return valid&&id&&get()==before;}
     DWORD get(){return GetPriorityClass(GetCurrentProcess());}
-    bool set(DWORD v){return valid&&(v==before||v==after)&&SetPriorityClass(GetCurrentProcess(),v);}
+    bool set(DWORD v){return valid&&(v==before||v==after)&&get()==(v==before?after:before)&&SetPriorityClass(GetCurrentProcess(),v);}
     bool record(Phase phase){
         auto current=readFile(file);
         if(!valid||!current||*current!=log)return false;
@@ -61,7 +61,7 @@ struct SelfPriority {
     S history(){
         if(!valid)return L"Не удалось подтвердить журнал. Оптимизация заблокирована.";
         S out;
-        const wchar_t* labels[]={L"",L"План записан",L"Приоритет снижен",L"Конфликт",L"Сбой отката",L"Восстановлено",L"Процесс завершён"};
+        const wchar_t* labels[]={L"",L"План записан",L"Приоритет снижен",L"Конфликт",L"Сбой отката",L"Восстановлено",L"Процесс завершён или действие пропущено"};
         istringstream lines(log); string line;
         while(getline(lines,line)){
             istringstream in(line); string a,b,c,d,e,f,date,time; int phase;

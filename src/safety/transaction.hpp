@@ -5,7 +5,7 @@ template<class Adapter> struct Transaction {
     bool active=false,blocked=false;
     bool fail(Phase p){blocked=true;a.record(p);return false;}
     bool restore(){
-        if(!active&&!blocked)return true;
+        if(!active)return !blocked;
         auto current=a.get();
         if(!current)return fail(Phase::failed);
         if(current==a.after){
@@ -18,8 +18,13 @@ template<class Adapter> struct Transaction {
     bool start(bool consent){
         if(!consent||blocked||active||!a.allowed()||a.get()!=a.before)return false;
         if(!a.record(Phase::prepared))return false;
+        // До успешной записи адаптер не владеет состоянием цели.
+        if(a.get()!=a.before||!a.set(a.after)){
+            blocked=!a.record(Phase::expired);
+            return false;
+        }
         active=true;
-        if(a.get()!=a.before||!a.set(a.after)||a.get()!=a.after||!a.record(Phase::active)){
+        if(a.get()!=a.after||!a.record(Phase::active)){
             restore();return false;
         }
         return true;

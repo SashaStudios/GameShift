@@ -18,7 +18,7 @@ inline optional<Sample> analyze(vector<double> ms){
     if(ms.size()<1000||ms.size()>2000000)return {};
     for(double v:ms)if(!isfinite(v)||v<=0||v>60000)return {};
     sort(ms.begin(),ms.end());
-    double sec=accumulate(ms.begin(),ms.end(),0.)/1000,mid=median(ms);
+    double sec=accumulate(ms.begin(),ms.end(),0.)/1000,mid=(ms[ms.size()/2]+ms[(ms.size()-1)/2])/2;
     auto tail=[&](size_t scale){
         auto n=(ms.size()+scale-1)/scale;
         return 1000.*n/accumulate(ms.end()-n,ms.end(),0.);
@@ -49,6 +49,8 @@ struct Series {
         auto index=[&](string name){return size_t(find(h.begin(),h.end(),name)-h.begin());};
         size_t app=index("Application"),pid=index("ProcessID"),swap=index("SwapChainAddress"),frame=index("MsBetweenPresents");
         if(max({app,pid,swap,frame})>=h.size())return false;
+        for(auto indexValue:{app,pid,swap,frame})
+            if(count(h.begin(),h.end(),h[indexValue])!=1)return false;
         string name,process,chain; vector<double> ms;
         while(getline(stream,row)){
             auto fields=columns(row);
@@ -63,6 +65,14 @@ struct Series {
         auto result=analyze(move(ms));
         if(!stream.eof()||!result||(!game.empty()&&name!=game))return false;
         game=name;sources.insert(source);runs[group].push_back(*result);return true;
+    }
+    struct Range {double minimum,middle,maximum;};
+    Range range(int group,double Sample::*field)const{
+        vector<double> v;
+        for(const auto& run:runs[group])v.push_back(run.*field);
+        if(v.empty())return {};
+        auto bounds=minmax_element(v.begin(),v.end());
+        return {*bounds.first,median(v),*bounds.second};
     }
     optional<double> delta()const{
         vector<double> values[2];double lo=1e20,hi=0;

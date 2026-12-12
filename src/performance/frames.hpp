@@ -41,8 +41,19 @@ struct Series {
     string game;
     vector<Sample> runs[2];
     set<string> sources;
+    wstring livePath;
+    bool addLive(int group,const wstring& path,Sample sample){
+        if(group<0||group>1||path.empty()||!game.empty()||
+           (!livePath.empty()&&livePath!=path)||!isfinite(sample.seconds)||
+           sample.seconds<57||sample.seconds>63)return false;
+        for(double value:{sample.fps,sample.median,sample.p95,sample.p99,sample.low,sample.rare})
+            if(!isfinite(value)||value<=0)return false;
+        livePath=path;
+        runs[group].push_back(sample);
+        return true;
+    }
     bool add(istream& stream,int group,string source){
-        if(group<0||group>1||sources.count(source))return false;
+        if(!livePath.empty()||group<0||group>1||sources.count(source))return false;
         string row; if(!getline(stream,row))return false;
         if(row.starts_with("\xef\xbb\xbf"))row.erase(0,3);
         auto h=columns(row);

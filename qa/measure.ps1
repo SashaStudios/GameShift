@@ -38,6 +38,9 @@ public static class GameShiftNavigation {
         if(h==IntPtr.Zero || ReadText(h,13,(IntPtr)256,text,2,4000,out result)==IntPtr.Zero)throw new Exception("WM_GETTEXT");
         return text.ToString();
     }
+    public static void CheckConnections(IntPtr h){
+        if(!Read(GetDlgItem(h,92)).Contains("TCP"))throw new Exception("TCP/UDP");
+    }
     public static void Verify(IntPtr h,int page,int expected) {
         IntPtr button=GetDlgItem(h,100+page), result;
         string name=Read(button);
@@ -50,7 +53,7 @@ public static class GameShiftNavigation {
     }
 }
 '@
-        $buttons=@(3,3,4,3,3,6,4,2,3,5)
+        $buttons=@(3,3,4,4,3,6,4,2,3,5)
         $hwnd=$process.MainWindowHandle
         $gdi=@()
         $handles=@()
@@ -65,6 +68,12 @@ public static class GameShiftNavigation {
             $handles+=$process.HandleCount
         }
         if (($gdi[-1]-$gdi[1]) -gt 10) {throw "Растёт количество объектов GDI: $gdi"}
+        [GameShiftNavigation]::Verify($hwnd,3,4)
+        Start-Sleep -Milliseconds 2300
+        [GameShiftNavigation]::Command($hwnd,203)
+        Start-Sleep -Milliseconds 2600
+        [GameShiftNavigation]::CheckConnections($hwnd)
+        [GameShiftNavigation]::Verify($hwnd,0,3)
         $duplicate=Start-Process -FilePath $path -PassThru
         if (!$duplicate.WaitForExit(10000) -or $duplicate.ExitCode -ne 1) {throw 'Проверка второго экземпляра не прошла'}
         [void][GameShiftNavigation]::ShowWindowAsync($hwnd,6)
@@ -72,15 +81,23 @@ public static class GameShiftNavigation {
         $hidden=![GameShiftNavigation]::Visible($hwnd)
         if (!$hidden -and ![GameShiftNavigation]::IsIconic($hwnd)) {throw 'Окно не свёрнуто'}
         $process.Refresh()
+        Start-Sleep -Seconds 30
+        $process.Refresh()
         $cpuStart=$process.TotalProcessorTime.TotalSeconds
         $idle=[Diagnostics.Stopwatch]::StartNew()
         $ram=@()
-        while ($idle.Elapsed.TotalSeconds -lt 15) {
+        $privateSamples=@()
+        while ($idle.Elapsed.TotalSeconds -lt 300) {
             Start-Sleep -Milliseconds 1000
             $process.Refresh()
             if ($process.HasExited) {throw 'Процесс завершился при сворачивании'}
             if ($hidden -eq [GameShiftNavigation]::Visible($hwnd)) {throw 'Изменилось состояние окна'}
             $ram+=$process.WorkingSet64/1MB
+            if (($ram.Count % 5) -eq 1) {
+                $privateValue=Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess=$($process.Id)"
+                if ($null -eq $privateValue.WorkingSetPrivate) {throw 'Нет счётчика частной памяти'}
+                $privateSamples+=$privateValue.WorkingSetPrivate/1MB
+            }
         }
         $cpuIdle=100*($process.TotalProcessorTime.TotalSeconds-$cpuStart)/$idle.Elapsed.TotalSeconds/[Environment]::ProcessorCount
         $duration=$idle.Elapsed.TotalSeconds
@@ -92,6 +109,10 @@ public static class GameShiftNavigation {
             PageVisits=$pagesChecked;ThemeChanges=22;DuplicateRejected=$true
             GdiBefore=$gdi[1];GdiAfter=$gdi[-1];HandlesBefore=$handles[1];HandlesAfter=$handles[-1]
             Hidden=$hidden;Restored=$true;IdleSeconds=$duration;IdleCpuPercent=$cpuIdle
+            ConnectionsChecked=$true;PrivateSamples=$privateSamples.Count
+            IdlePrivateMeanMiB=($privateSamples|Measure-Object -Average).Average
+            IdlePrivatePeakMiB=($privateSamples|Measure-Object -Maximum).Maximum
+            IdlePrivateStartMiB=$privateSamples[0];IdlePrivateEndMiB=$privateSamples[-1]
             IdleWorkingSetMiB=($ram|Measure-Object -Average).Average
         }
         $pagesChecked=10

@@ -318,15 +318,15 @@ void layout(){
         MoveWindow(c,x,y,w,max(1,h),FALSE);
     };
     place(90,theme.origin+px(15),px(10),px(222),px(58));
-    bool footer=height>=px(663);
+    bool showBrand=height>=px(663);
     int step=clamp((height-px(103))/10,px(36),px(52));
     for(int i=0;i<10;i++){
         int y=px(81)+step*i+(i>=8?px(12):0);
-        if(i>=8&&footer)y=height-px(67)-(10-i)*step;
+        if(i>=8&&showBrand)y=height-px(67)-(10-i)*step;
         place(100+i,theme.origin+px(14),y,px(216),step-px(4));
     }
     place(153,theme.origin+px(18),height-px(58),px(201),px(42));
-    ShowWindow(GetDlgItem(win,153),footer?SW_SHOW:SW_HIDE);
+    ShowWindow(GetDlgItem(win,153),showBrand?SW_SHOW:SW_HIDE);
     place(91,left,px(13),width-px(hasBoard?172:54),px(53));
     place(151,left+width-px(161),px(20),px(109),px(40));
     updateText(151,plainText?L"Карточки":L"Текст");

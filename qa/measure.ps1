@@ -33,6 +33,7 @@ public static class GameShiftNavigation {
         if(SendMessageTimeoutW(h,273,(IntPtr)id,GetDlgItem(h,id),2,6000,out result)==IntPtr.Zero)throw new Exception("Timeout "+id);
     }
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int height,bool repaint);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out Rect rect);
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left,top,right,bottom; }
@@ -157,7 +158,10 @@ public static class GameShiftNavigation {
         if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
             Add-Type -AssemblyName System.Drawing
             function Save-GameShiftWindow([string]$name,[int]$width,[int]$height) {
-                [void][GameShiftNavigation]::MoveWindow($hwnd,0,0,$width,$height,$true)
+                if ($width -gt 1600) {
+                    # The hosted desktop is 1024 px. Render a larger client area off screen.
+                    if (![GameShiftNavigation]::SetWindowPos($hwnd,[IntPtr]::Zero,0,0,$width,$height,0x404)) {throw 'Ошибка изменения размера окна'}
+                } else { [void][GameShiftNavigation]::MoveWindow($hwnd,0,0,$width,$height,$true) }
                 Start-Sleep -Milliseconds 500
                 $rect=[GameShiftNavigation+Rect]::new()
                 if (![GameShiftNavigation]::GetClientRect($hwnd,[ref]$rect)) {throw 'Нет размеров окна'}

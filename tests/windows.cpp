@@ -8,6 +8,26 @@
 #define VERIFY(x) if(!(x)){std::cerr<<#x<<" "<<__LINE__;return 1;}
 int main(){
     {
+        using Adapter=insight::DisplaySensors;
+        insight::Value measured;
+        Adapter::collect(nullptr,1,measured);
+        VERIFY(!measured)
+        Adapter::collect([](Adapter::Query* request)->LONG{
+            auto* perf=static_cast<Adapter::Perf*>(request->data);
+            perf->decicelsius=614;
+            return request->type==62&&request->size==64&&perf->index==0?0:-1;
+        },1,measured);
+        VERIFY(measured==61.4)
+        Adapter::collect([](Adapter::Query* request)->LONG{
+            static_cast<Adapter::Perf*>(request->data)->decicelsius=940;
+            return -1;
+        },2,measured);
+        VERIFY(measured==61.4)
+        Adapter::collect([](Adapter::Query* request)->LONG{
+            static_cast<Adapter::Perf*>(request->data)->decicelsius=0xFFFFFFFFu;
+            return 0;
+        },3,measured);
+        VERIFY(measured==61.4)
         insight::Nvidia provider(false);
         insight::Value usage,heat;
         provider.measure(usage,heat);

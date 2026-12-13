@@ -21,7 +21,8 @@ struct Capture {
     Logs logs{};
     std::optional<bool> battery;
     unsigned hz=0,maximum=0;
-    bool game=false,hasNvidia=false;
+    bool game=false,hasNvidia=false,monitor=false,legacyMonitor=false;
+    Value package;
     Text when;
 };
 inline bool percent(double v){return std::isfinite(v)&&v>=0&&v<=100;}
@@ -38,6 +39,14 @@ inline Value used(std::uint64_t total,std::uint64_t available){
 inline Value busy(std::uint64_t idle,std::uint64_t total,std::uint64_t nextIdle,std::uint64_t nextTotal){
     if(nextTotal<=total||nextIdle<idle||nextIdle-idle>nextTotal-total)return {};
     return used(nextTotal-total,nextIdle-idle);
+}
+inline bool isPackage(const Text& id,const Text& name){
+    if(name!=L"CPU Package"&&name!=L"Core (Tctl/Tdie)"&&name!=L"Core (Tdie)")return false;
+    if(!id.starts_with(L"/intelcpu/")&&!id.starts_with(L"/amdcpu/"))return false;
+    auto begin=id.find(L'/',1)+1;
+    auto end=id.find_first_not_of(L"0123456789",begin);
+    if(begin==end||end==Text::npos||id.compare(end,13,L"/temperature/")!=0)return false;
+    return id.size()>end+13&&id.find_first_not_of(L"0123456789",end+13)==Text::npos;
 }
 inline bool logical(const Text& name){
     auto sep=name.find(L',');
@@ -76,7 +85,7 @@ struct Review {
     unsigned records=0;
     bool capped=false;
     std::vector<Finding> checks;
-    Text title,step,details,when,display,energy,events,context;
+    Text title,step,details,when,display,energy,events,context,cpuTemp;
 };
 inline Text number(double v){return std::to_wstring(int(std::round(v)));}
 inline Text ratio(const Reading& r){
@@ -102,6 +111,9 @@ inline Review review(const Capture& c){
     r.thread=read(c.thread,95);
     r.gpu=pick(c.engine,c.nvidia,95,r.nv);
     r.temp=pick(c.temperature,c.nvTemp,0,r.nvTemp,true);
+    Value package;
+    if(c.package)thermal(package,*c.package);
+    r.cpuTemp=package?number(*package)+L" °C":L"Нет данных";
     r.context=c.game?L"Игра из профиля отмечена в начале и в конце замера.":L"Игра из профиля не подтверждена в начале и конце проверки.";
     r.energy=!c.battery?L"Нет данных":*c.battery?L"От батареи":L"От сети";
     bool known=c.hz>1&&c.maximum>=c.hz;
@@ -136,7 +148,7 @@ inline Review review(const Capture& c){
     if(r.gpu.sustained())r.checks.push_back({L"Высокая нагрузка на GPU",Text(r.nv?L"Загрузка NVIDIA":L"Загрузка одного из движков 3D")+L" от 95% в "+ratio(r.gpu)+L" проб.",
         L"Это может быть обычной работой игры. Проверьте, меняется ли FPS при меньшей нагрузке на графику.",
         L"Снизьте масштаб рендера в игре и сравните FPS на том же маршруте."});
-    if(c.battery.value_or(false))r.checks.push_back({L"Ноутбук работает от батареи",L"Windows сообщает о питании от батареи.",
+    if(c.battery.value_or(false))r.checks.push_back({L"Питание от батареи",L"Windows сообщает о питании от батареи.",
         L"При переходе на батарею могут измениться ограничения мощности.",L"Повторите сцену с подключённым питанием и сравните FPS."});
     if(higher)r.checks.push_back({L"Доступна частота выше",L"Основной экран — "+r.display+L" при том же разрешении.",
         L"Более высокая частота может сделать движение плавнее. FPS игры при этом может остаться прежним.",
@@ -161,11 +173,18 @@ inline Review review(const Capture& c){
     s+=line(L"Занято ОЗУ",r.ram,r.ramAlt?L"GetPerformanceInfo":L"GlobalMemoryStatusEx");
     s+=line(r.nv?L"GPU NVIDIA":L"Движок 3D",r.gpu,r.nv?L"NVML, максимум по доступным картам NVIDIA":L"Windows PDH, наибольшее значение среди процессов и движков 3D");
     s+=line(L"Температура GPU",r.temp,r.nvTemp?L"NVML, максимум по картам NVIDIA":L"Windows WDDM, максимум по доступным адаптерам",true);
-    s+=L"Пики температуры и загрузки могут относиться к разным GPU. По одному числу нельзя подтвердить перегрев. Температура CPU не измеряется.\r\n";
+    s+=L"Пики температуры и загрузки могут относиться к разным GPU. По одному числу нельзя подтвердить перегрев.\r\n";
+    if(package)s+=Text(L"Температура CPU   •   ")+(c.legacyMonitor?L"Open Hardware Monitor":L"Libre Hardware Monitor")+
+        L" через WMI, последнее показание при завершении проверки — "+r.cpuTemp+L". Если процессоров несколько, выбран максимум.\r\n";
+    else s+=c.monitor?L"Температура CPU   •   Нет данных. Проверьте, что в мониторе доступен датчик CPU Package или Tdie и включена публикация через WMI.\r\n":
+        L"Температура CPU   •   Нет данных. Если пользуетесь Libre Hardware Monitor или Open Hardware Monitor, запустите его с доступом к WMI и повторите проверку.\r\n";
     if(!r.cpu.enough()||!r.thread.enough())s+=L"Не все счётчики CPU доступны. Сверьте графики логических процессоров в диспетчере задач.\r\n";
     if(!r.ram.enough())s+=L"Windows вернула мало данных о памяти. Сверьте вкладку «Производительность» диспетчера задач.\r\n";
     if(!r.gpu.enough())s+=L"Мало показаний GPU. Запустите 3D-сцену и проверьте график 3D в диспетчере задач.\r\n";
     if(!r.temp.enough())s+=L"Драйвер не дал достаточно показаний температуры. Сверьте датчик в программе производителя.\r\n";
+    if(c.hasNvidia&&r.nv)s+=line(L"Дополнительно • движок 3D",read(c.engine,95),L"Windows PDH");
+    if(c.hasNvidia&&!r.nv)s+=line(L"Дополнительно • загрузка NVIDIA",read(c.nvidia,95),L"NVML");
+    if(c.hasNvidia&&!r.nvTemp)s+=line(L"Дополнительно • температура NVIDIA",read(c.nvTemp,0,true),L"NVML",true);
     if(c.hasNvidia)s+=L"Обнаружен адаптер NVIDIA. Пробы NVML по загрузке и температуре — "+std::to_wstring(read(c.nvidia,95).count)+L" и "+std::to_wstring(read(c.nvTemp,0,true).count)+L" из 10.\r\n";
     s+=L"\r\nОСНОВНОЙ ЭКРАН   •   "+r.display+L"\r\n";
     if(!known)s+=L"Полный список режимов недоступен. Проверьте его в параметрах экрана.\r\n";

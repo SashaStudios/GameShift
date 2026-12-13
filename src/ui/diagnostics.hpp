@@ -11,7 +11,7 @@ struct DiagnosticsPanel {
     S heading()const{
         if(busy)return stopping?L"Завершаем проверку":completed<insight::intervals?L"Измеряем нагрузку":L"Проверяем события Windows";
         if(last)return last->title;
-        return L"Что мешает плавной игре?";
+        return L"Почему игра тормозит?";
     }
     S hint()const{
         if(busy)return stopping?L"Дождитесь остановки сбора данных.":L"Вернитесь в игру и повторите момент, в котором заметили просадку FPS.";
@@ -77,7 +77,7 @@ struct DiagnosticsPanel {
             box(x,by,cw,card);
             auto c=colors[i];
             auto m=ready?(i==0?&last->cpu:i==1?&last->gpu:&last->ram):nullptr;
-            const auto title=i==0?L"Процессор":i==1?(ready&&last->nv?L"GPU • NVIDIA":L"GPU • 3D"):L"Память";
+            const auto title=i==0?L"Процессор":i==1?(ready&&last->nv?L"GPU • NVIDIA":L"Видеокарта · 3D"):L"Память";
             t.label(title,T::Button,t.fg,x+15,by+7,cw-47,24);
             t.label(i==0?L"\uE950":i==1?L"\uE7F4":L"\uE9D9",T::Symbol,c,x+cw-39,by+7,29,24,true);
             bool valid=m&&m->count;

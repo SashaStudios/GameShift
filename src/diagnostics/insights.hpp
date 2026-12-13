@@ -114,7 +114,7 @@ inline Review review(const Capture& c){
     Value package;
     if(c.package)thermal(package,*c.package);
     r.cpuTemp=package?number(*package)+L" °C":L"Нет данных";
-    r.context=c.game?L"Игра из профиля отмечена в начале и в конце замера.":L"Игра из профиля не подтверждена в начале и конце проверки.";
+    r.context=c.game?L"Игра из профиля работала в начале и в конце замера.":L"Не удалось подтвердить, что одна и та же игра работала в начале и в конце замера.";
     r.energy=!c.battery?L"Нет данных":*c.battery?L"От батареи":L"От сети";
     bool known=c.hz>1&&c.maximum>=c.hz;
     bool higher=known&&c.maximum-c.hz>=5;
@@ -160,16 +160,16 @@ inline Review review(const Capture& c){
         r.step=L"Откройте «Все выводы», чтобы проверить источники и пропуски.";
     }else{
         r.title=L"Явных признаков перегрузки нет";
-        r.step=c.game?L"Проверьте 1% Low в той же сцене в разделе «Производительность».":L"Повторите проверку в игре, когда почувствуете замедление.";
+        r.step=c.game?L"Проверьте 1% Low в той же сцене в разделе «Производительность».":L"Повторите проверку во время просадки FPS в игре.";
     }
     Text s=L"GameShift 0.8   •   Проверка компьютера   •   "+c.when+L"\r\n"+r.context+L"\r\n";
-    s+=L"Измеряется весь компьютер. Связь с просадкой FPS нужно проверить отдельно.\r\n\r\n";
+    s+=L"Показатели относятся ко всему компьютеру. Сравните их с моментом просадки FPS.\r\n\r\n";
     if(r.checks.empty())s+=r.title+L". "+r.step+L"\r\n\r\n";
     size_t index=0;
     for(const auto& f:r.checks)s+=std::to_wstring(++index)+L". "+f.title+L"\r\n"+f.fact+L" "+f.why+L"\r\nЧто сделать   •   "+f.step+L"\r\n\r\n";
     s+=L"ИЗМЕРЕНИЯ   •   10 интервалов примерно по секунде\r\n";
     s+=line(L"Процессор",r.cpu,r.cpuAlt?L"Windows PDH, общий счётчик":L"Windows GetSystemTimes");
-    s+=line(L"Самый занятый логический процессор в каждой пробе",r.thread,L"Windows PDH");
+    s+=line(L"Самый загруженный поток в каждой пробе",r.thread,L"Windows PDH");
     s+=line(L"Занято ОЗУ",r.ram,r.ramAlt?L"GetPerformanceInfo":L"GlobalMemoryStatusEx");
     s+=line(r.nv?L"GPU NVIDIA":L"Движок 3D",r.gpu,r.nv?L"NVML, максимум по доступным картам NVIDIA":L"Windows PDH, наибольшее значение среди процессов и движков 3D");
     s+=line(L"Температура GPU",r.temp,r.nvTemp?L"NVML, максимум по картам NVIDIA":L"Windows WDDM, максимум по доступным адаптерам",true);

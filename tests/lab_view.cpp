@@ -14,7 +14,7 @@ int main(){
             double value=frame;
             if(j%115==0)value=i%2?26.:16.;
             if(j%1700==0)value=i%2?73.:59.;
-            input<<"test,"<<i+1<<",1,"<<value<<"\n";
+            input<<"GameShift-SYNTHETIC,"<<i+1<<",1,"<<value<<"\n";
         }
         REQUIRE(data.add(input,i%2,std::to_string(i)))
     }
@@ -24,7 +24,12 @@ int main(){
     Style style;style.init(w,true);
     style.performance.reset(data,true);
     REQUIRE(style.performance.data.compared&&style.performance.data.rows[1].direction<0)
-    style.performance.source=L"Тестовые данные";
+    REQUIRE(style.performance.source==L"Учебные данные")
+    auto html=lab::htmlReport(data,true);
+    REQUIRE(html.find("Учебные данные")!=string::npos&&html.find("SYNTHETIC")==string::npos)
+    ofstream report("lab-test.html",ios::binary);
+    report<<html;
+    report.close();REQUIRE(report)
     BITMAPINFO info{};
     auto& head=info.bmiHeader;head.biSize=sizeof(head);head.biWidth=840;head.biHeight=-510;
     head.biPlanes=1;head.biBitCount=32;head.biCompression=BI_RGB;

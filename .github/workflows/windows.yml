@@ -16,7 +16,7 @@ concurrency:
 jobs:
   verify:
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,6 +26,15 @@ jobs:
           cmake --build build --config Release
           if ($LASTEXITCODE) { exit 1 }
           ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Проверка карточек и внутренних экранов в Windows
+        shell: pwsh
+        run: ./qa/measure.ps1 -Exe ./build/Release/GameShift.exe -Mode Gallery
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameShift-screens
+          path: GameShift-*.png
+          if-no-files-found: error
+          retention-days: 3
       - name: Проверка открытия и штатного закрытия окна
         shell: pwsh
         run: |

@@ -1,4 +1,4 @@
-#include "../src/profiles/games.hpp"
+#include "../src/profiles/filter.hpp"
 #include "../src/bios/advisor.hpp"
 #include "../src/recovery/session.hpp"
 #include "../src/feedback/report.hpp"
@@ -14,6 +14,14 @@ int main(){
     VERIFY(b.load()&&a.json()==b.json())
     VERIFY(detect(b,{{12,1,L"game",L"E:\\other\\game.exe",11,20}}).empty())
     VERIFY(detect(b,{{12,1,L"game",a.games[0],11,20},{13,1,L"game",a.games[1],15,20}})==L"game (12), game (13)")
+    VERIFY(profiles::matches(b,L"").size()==2)
+    VERIFY(profiles::matches(b,L"GAME.EXE").size()==2)
+    VERIFY(profiles::matches(b,L"игРЫ")==vector<size_t>{0})
+    VERIFY(profiles::matches(b,L"D:\\games")==vector<size_t>{1})
+    VERIFY(profiles::matches(b,L"unmatched").empty())
+    VERIFY(profiles::running(b,{{12,1,L"game",a.games[1],15,20}})==2)
+    VERIFY(profiles::running(b,{{12,1,L"game",a.games[1],0,20}})==0)
+    VERIFY(profiles::running(b,{{12,1,L"game",L"E:\\other\\game.exe",15,20}})==0)
     b.manual=1;
     VERIFY(saveFile(b.path,b.json())&&b.load()&&b.manual==1)
     VERIFY(detect(b,{{12,1,L"game",a.games[0],11,20},{13,1,L"game",a.games[1],15,20}},true)==L"game (13)")
@@ -22,7 +30,11 @@ int main(){
     b.manual=2;
     VERIFY(saveFile(b.path,b.json())&&!b.load())
     b.games.resize(64,a.games.front());b.manual=1ull<<63;
+    b.games[63]=L"D:\\Library\\Target.exe";
+    VERIFY(profiles::matches(b,L"target")==vector<size_t>{63})
+    VERIFY(profiles::running(b,{{1,0,L"Target",b.games[63],1,0}})==(1ull<<63))
     b.eraseGame(62);
+    VERIFY(profiles::matches(b,L"target")==vector<size_t>{62})
     VERIFY(b.manual==(1ull<<62))
     Settings live;wchar_t path[4096]{};
     VERIFY(GetModuleFileNameW(nullptr,path,DWORD(size(path))))

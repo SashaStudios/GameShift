@@ -39,7 +39,7 @@ Transaction<SelfPriority> session{priority};
 Settings settings;
 bool prefsOK=false,autoStarted=false,autoPresent=false,suppressed=false,trayOK=false;
 int page=0,jobPage=-1;
-S games,video,loadText,summary,notice,plan=L"Безопасный режим\r\n\r\nЕдинственное изменение — снизить приоритет GameShift с обычного до уровня ниже обычного. Интерфейс может отвечать медленнее. После выхода из последней игры приоритет восстановится.\r\n\r\nЭтот план не меняет другие программы, службы или сетевые настройки.";
+S games,video,loadText,summary,notice,plan=L"Безопасный режим\r\n\r\nПриоритет GameShift изменится с «Обычный» на «Ниже обычного». Окно может отвечать медленнее. После выхода из последней игры исходный приоритет восстановится.\r\n\r\nЭтот план не меняет другие программы, службы или сетевые настройки.";
 Load meter;
 lab::Series series;
 insight::Progress checkProgress;
@@ -82,7 +82,7 @@ void buildBoard(const S& raw){
     }
     case 1:
         b.cover(L"Приоритет во время игры",L"GameShift может уступить процессорное время другим приложениям.",L"ОПТИМИЗАЦИЯ    /    С ПОДТВЕРЖДЕНИЕМ",L"\uE945");
-        b.card(L"Безопасный режим",L"Снижает приоритет самого GameShift. Его окно может отвечать медленнее. Игра и службы продолжат работать как обычно.",L"\uE73E",1,200);
+        b.card(L"Безопасный режим",L"Снижает приоритет только у GameShift. Его окно может отвечать медленнее. Приоритет игры и служб останется прежним.",L"\uE73E",1,200);
         b.card(L"Фоновая задача",task.status()+L" В ручном режиме можно временно снизить приоритет одной операции 7-Zip или HandBrake.",L"\uE8A5",2,201);
         b.card(L"Вернуть исходный приоритет",L"Восстановление выполняется при выходе из игры. Его можно запустить вручную и проверить результат в истории.",L"\uE81C",0,202);
         break;
@@ -91,9 +91,9 @@ void buildBoard(const S& raw){
         if(mode>=0){b.network(raw,mode);break;}
         b.cover(L"Как работает сеть?",L"Проверьте скорость передачи данных и время ответа выбранного узла.",L"ПОДКЛЮЧЕНИЕ    /    ИЗМЕРЕНИЯ",L"\uE774",2);
         b.card(L"Приём и передача",L"Посмотрите текущую скорость на каждом активном сетевом адаптере.",L"\uE896",1,200);
-        b.card(L"Задержка и потери",L"Введите IPv4-адрес в поле выше. Кнопка «Проверить IPv4» отправит 10 запросов.",L"\uE823",0,93);
-        b.card(L"Трафик приложений",L"Узнайте, какие программы используют сеть за 5 секунд.",L"\uE9D9",2,202);
-        b.card(L"Соединения",L"Проверьте число подключений TCP и локальных точек UDP по программам.",L"\uE8A5",0,203);
+        b.card(L"Задержка и потери",L"Введите IPv4-адрес и нажмите Enter, чтобы отправить 10 запросов.",L"\uE823",0,93);
+        b.card(L"Трафик приложений",L"За 5 секунд измерьте трафик каждой программы.",L"\uE9D9",2,202);
+        b.card(L"Соединения",L"Посмотрите подключения TCP и открытые точки UDP по программам.",L"\uE8A5",0,203);
         break;
     case 4:b.diagnostics(raw,theme.diagnostics.raw?mode:0);break;
     case 5:b.lab(raw);break;
@@ -114,9 +114,9 @@ void buildBoard(const S& raw){
             }else b.note(raw);
         }
         b.card(settings.dark?L"Тёмная тема":L"Светлая тема",settings.dark?L"Переключиться на светлое оформление.":L"Переключиться на тёмное оформление.",settings.dark?L"\uE708":L"\uE706",0,200);
-        b.card(L"Игровые профили",settings.automatic?L"Автоматический режим включён. Для отдельных игр можно задать исключения.":L"Сейчас действует ручной режим. Автоматический запуск можно включить в профилях.",L"\uE7FC",1,106);
+        b.card(L"Игровые профили",settings.automatic?L"Автоматический режим. Выберите игры для ручного запуска.":L"Ручной режим. Откройте профили, чтобы включить автозапуск.",L"\uE7FC",1,106);
         b.card(L"Папка GameShift",L"Откройте папку с настройками, журналом и сохранёнными отчётами.",L"\uE8B7",2,201);
-        b.card(L"Сворачивание и выход",L"При сворачивании значок остаётся рядом с часами. Закрытие окна завершает сеанс.",L"\uE737",4);
+        b.card(L"Сворачивание и выход",L"Сверните окно в трей или закройте его, чтобы завершить сеанс.",L"\uE737",4);
         break;
     }
     case 9:
@@ -176,12 +176,12 @@ void refresh(){
         bool empty=settings.games.empty();
         theme.mode=settings.automatic?L"АВТОМАТИЧЕСКИЙ РЕЖИМ":L"РУЧНОЙ РЕЖИМ";
         theme.profile=games.empty()?(empty?L"Добавьте первую игру":L"Ожидание игры"):games;
-        theme.tip=empty?L"Открыть игровые профили  →":games.empty()?L"Игр в профилях   ·   "+to_wstring(settings.games.size())+L"     Открыть  →":L"Игра обнаружена   •   Все профили  →";
+        theme.tip=empty?L"Открыть игровые профили  →":games.empty()?L"Игр в профилях   ·   "+to_wstring(settings.games.size())+L"     Открыть  →":L"Игра запущена   •   Все профили  →";
         theme.levels={meter.system,meter.ram,meter.app};
         theme.details={L"Загрузка всех ядер",meter.used,L"Память  •  "+meter.working};
         for(auto& text:theme.details)replace(text.begin(),text.end(),L'.',L',');
         theme.pressure=meter.ram>=90||!notice.empty();
-        theme.advice=!notice.empty()?notice:meter.ram>=90?L"Мало памяти. Проверьте фоновые приложения.":theme.diagnostics.last?theme.diagnostics.last->title:summary.empty()?L"":L"Результаты проверки в разделе «Диагностика»";
+        theme.advice=!notice.empty()?notice:meter.ram>=90?L"Мало памяти. Проверьте фоновые приложения.":theme.diagnostics.last?(theme.expanded?L"Последняя проверка   ·   "+theme.diagnostics.last->when.substr(min<size_t>(11,theme.diagnostics.last->when.size())):theme.diagnostics.last->title):summary.empty()?L"":L"Результаты проверки в разделе «Диагностика»";
         updateText(96,L"Мой компьютер   "+theme.advice);
         updateText(94,theme.mode+L"   "+theme.profile+L"   "+theme.tip);
         SetDlgItemTextW(win,95,loadText.c_str());
@@ -247,7 +247,7 @@ void stop(){
 }
 void start(){
     scan();
-    if(task.active()||task.blocked||session.active||session.blocked||!priority.valid){info(L"Проверьте состояние сессии и журнал.");return;}
+    if(task.active()||task.blocked||session.active||session.blocked||!priority.valid){info(L"Откройте историю и проверьте, восстановлен ли исходный приоритет.");return;}
     if(games.empty()){info(L"Добавьте исполняемый файл игры в профили и запустите её.");return;}
     auto before=games;
     if(!ask(games+L"\r\n\r\n"+plan+L"\r\n\r\nПрименить?"))return;
@@ -426,10 +426,10 @@ void swapTheme(){
     theme.init(win,settings.dark);layout();if(page==8)selectPage(8);
 }
 S stats(){
-    S s=series.livePath.empty()?L"Интервалы PresentMon   •   мс между Present, без оценки вывода на экран\r\n":L"Замеры DXGI за 60 секунд   •   успешные вызовы Present\r\n";
-    s+=L"\r\nГотово   •   до "+to_wstring(series.runs[0].size())+L"   /   после "+to_wstring(series.runs[1].size())+L"   •   минимум по 3 замера.\r\n";
+    S s=series.livePath.empty()?L"PresentMon   •   время между вызовами Present в миллисекундах\r\n":L"Замеры DXGI за 60 секунд   •   успешные вызовы Present\r\n";
+    s+=L"\r\nЗаписано до изменения — "+to_wstring(series.runs[0].size())+L", после — "+to_wstring(series.runs[1].size())+L". Нужно минимум по три замера.\r\n";
     if(series.runs[0].empty()&&series.runs[1].empty())
-        return s+L"\r\n1. Добавьте игру в профили, запустите её и прогрейте сцену.\r\n\r\n2. Нажмите «FPS • 60 с» или загрузите запись PresentMon. Чередуйте замеры до и после изменения.\r\n\r\n3. Нажмите «Сравнить», затем «Экспорт CSV», чтобы сохранить таблицу. До экспорта данные хранятся только в памяти.";
+        return s+L"\r\n1. Добавьте игру в профили и пройдите выбранную сцену один раз.\r\n\r\n2. Нажмите «FPS • 60 с» или загрузите запись PresentMon. Чередуйте замеры до и после изменения.\r\n\r\n3. Нажмите «Сравнить». Сохраните таблицу через «Экспорт CSV» до выхода из программы.";
     for(int i=0;i<2;i++){
         s+=i?L"\r\nПОСЛЕ\r\n":L"\r\nДО\r\n";
         size_t number=0;
@@ -865,7 +865,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             if(page==5&&id==131){theme.performance.details=!theme.performance.details;layout();}
             if(page==5&&id==132&&!theme.performance.busy)removeSample();
             if(page==5&&id==133&&!theme.performance.busy)saveResults(true);
-            if(page==0&&(id==98||id==99)){theme.expanded=!theme.expanded;layout();SetFocus(GetDlgItem(win,99));}
+            if(page==0&&(id==98||id==99)){theme.expanded=!theme.expanded;theme.board.scroll=0;layout();refresh();SetFocus(GetDlgItem(win,99));}
             if(page==6&&id==124){SetWindowTextW(libraryView.search,L"");SetFocus(libraryView.search);}
             if(id>=100&&id<110)selectPage(id-100);
             if(id>=200&&id<200+int(actions[page].size()))action(id-200);

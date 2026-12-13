@@ -46,6 +46,37 @@ public static class GameShiftNavigation {
         Command(h,131);
         if(IsWindowVisible(GetDlgItem(h,92)) || !IsWindowVisible(GetDlgItem(h,130)))throw new Exception("Chart");
     }
+    public static void BeginDiagnostic(IntPtr h) {
+        Verify(h,4,4);
+        if(!IsWindowVisible(GetDlgItem(h,140)) || IsWindowEnabled(GetDlgItem(h,142)))
+            throw new Exception("Empty diagnostic state");
+        Verify(h,0,3);
+        Command(h,201);
+        if(Read(GetDlgItem(h,200))!="Остановить" || IsWindowEnabled(GetDlgItem(h,201)))
+            throw new Exception("Diagnostic start");
+        Verify(h,5,6);
+        Verify(h,4,4);
+    }
+    public static void WaitDiagnostic(IntPtr h) {
+        for(int i=0;i<180 && Read(GetDlgItem(h,200))!="Проверить снова";i++)System.Threading.Thread.Sleep(250);
+        if(!Read(GetDlgItem(h,92)).StartsWith("GameShift 0.7") || !IsWindowEnabled(GetDlgItem(h,142))
+           || !IsWindowVisible(GetDlgItem(h,140)))throw new Exception("Diagnostic result");
+    }
+    public static void TestDiagnostic(IntPtr h) {
+        string previous=Read(GetDlgItem(h,92));
+        Command(h,142);
+        if(!IsWindowVisible(GetDlgItem(h,92)) || IsWindowVisible(GetDlgItem(h,140)) ||
+           Read(GetDlgItem(h,142))!="Сохранить TXT")throw new Exception("Preview");
+        Command(h,141);
+        Command(h,200);
+        if(IsWindowEnabled(GetDlgItem(h,142)))throw new Exception("Busy report");
+        Command(h,200);
+        WaitDiagnostic(h);
+        if(Read(GetDlgItem(h,92))!=previous || !Read(GetDlgItem(h,140)).Contains("отменена"))
+            throw new Exception("Previous result lost");
+        Command(h,143);
+        if(!IsWindowVisible(GetDlgItem(h,130)))throw new Exception("Performance link");
+    }
     public static void Dashboard(IntPtr h) {
         if (!IsWindowVisible(GetDlgItem(h,94)) || !IsWindowVisible(GetDlgItem(h,95)) || Read(GetDlgItem(h,94)).Length==0)
             throw new Exception("Dashboard");
@@ -93,7 +124,7 @@ public static class GameShiftNavigation {
     }
 }
 '@
-        $buttons=@(3,3,4,4,3,6,4,2,3,5)
+        $buttons=@(3,3,4,4,4,6,4,2,3,5)
         $hwnd=$process.MainWindowHandle
         if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
             Add-Type -AssemblyName System.Drawing
@@ -128,6 +159,15 @@ public static class GameShiftNavigation {
             Save-GameShiftWindow 'GameShift-Light.png' 970 590
             [GameShiftNavigation]::Verify($hwnd,8,3)
             [GameShiftNavigation]::Command($hwnd,200)
+            [GameShiftNavigation]::Verify($hwnd,0,3)
+            [GameShiftNavigation]::BeginDiagnostic($hwnd)
+            Save-GameShiftWindow 'GameShift-Scan.png' 1120 740
+            [GameShiftNavigation]::WaitDiagnostic($hwnd)
+            Save-GameShiftWindow 'GameShift-Diagnostics.png' 1120 740
+            [GameShiftNavigation]::Command($hwnd,97)
+            Save-GameShiftWindow 'GameShift-Diagnostics-Light.png' 970 590
+            [GameShiftNavigation]::Command($hwnd,97)
+            [GameShiftNavigation]::TestDiagnostic($hwnd)
             [GameShiftNavigation]::Verify($hwnd,0,3)
             [void][GameShiftNavigation]::MoveWindow($hwnd,0,0,1120,740,$true)
         }
@@ -182,9 +222,10 @@ public static class GameShiftNavigation {
         if (![GameShiftNavigation]::Visible($hwnd) -or [GameShiftNavigation]::IsIconic($hwnd)) {throw 'Окно не восстановилось'}
         [GameShiftNavigation]::Verify($hwnd,0,$buttons[0])
         $stress=[ordered]@{
-            PageVisits=$pagesChecked;ThemeChanges=$(if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {24} else {22});DuplicateRejected=$true
+            PageVisits=$pagesChecked;ThemeChanges=$(if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {26} else {22});DuplicateRejected=$true
             GdiBefore=$gdi[1];GdiAfter=$gdi[-1];HandlesBefore=$handles[1];HandlesAfter=$handles[-1]
             Hidden=$hidden;Restored=$true;IdleSeconds=$duration;IdleCpuPercent=$cpuIdle
+            DiagnosticsChecked=($env:RUNNER_ENVIRONMENT -eq 'github-hosted')
             LabChecked=($env:RUNNER_ENVIRONMENT -eq 'github-hosted');ConnectionsChecked=$true;PrivateSamples=$privateSamples.Count
             IdlePrivateMeanMiB=($privateSamples|Measure-Object -Average).Average
             IdlePrivatePeakMiB=($privateSamples|Measure-Object -Maximum).Maximum

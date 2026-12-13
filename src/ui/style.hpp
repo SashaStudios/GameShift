@@ -2,6 +2,7 @@
 #include "../core/windows.hpp"
 #include <dwmapi.h>
 #include <commctrl.h>
+#include "board.hpp"
 #include "performance.hpp"
 #include "diagnostics.hpp"
 
@@ -26,6 +27,9 @@ inline LRESULT CALLBACK trackButton(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR,D
     return DefSubclassProc(h,msg,w,l);
 }
 struct Style {
+    Board board;
+    int origin=0,section=0,activeTab=-1;
+    S screen,memory;
     PerformancePanel performance;
     DiagnosticsPanel diagnostics;
     HFONT font=nullptr;
@@ -41,7 +45,7 @@ struct Style {
     ComPtr<IDWriteFactory> write;
     ComPtr<ID2D1DCRenderTarget> target;
     ComPtr<ID2D1SolidColorBrush> pen;
-    enum Face{Small,Normal,Button,Title,Big,Symbol,Mark,Count};
+    enum Face{Small,Normal,Button,Title,Big,Symbol,Mark,Emblem,Count};
     ComPtr<IDWriteTextFormat> faces[Count];
     int dpi=96;
     int px(int v)const{return MulDiv(v,dpi,96);}
@@ -52,7 +56,7 @@ struct Style {
     }
     ~Style(){clear();}
     void init(HWND w,bool night){
-        clear();dpi=GetDpiForWindow(w);dark=night;
+        clear();board.width=0;dpi=GetDpiForWindow(w);dark=night;
         fg=dark?RGB(242,244,255):RGB(30,31,57);
         base=dark?RGB(13,15,24):RGB(242,244,251);
         surface=dark?RGB(25,28,43):RGB(255,255,255);
@@ -75,7 +79,7 @@ struct Style {
         if(!write)return;
         auto make=[&](Face id,float size,DWRITE_FONT_WEIGHT weight=DWRITE_FONT_WEIGHT_SEMI_BOLD){
             auto& f=faces[id];f.Reset();
-            if(SUCCEEDED(write->CreateTextFormat(id==Symbol||id==Mark?L"Segoe MDL2 Assets":L"Segoe UI",nullptr,weight,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"ru-RU",&f))){
+            if(SUCCEEDED(write->CreateTextFormat(id==Symbol||id==Mark||id==Emblem?L"Segoe MDL2 Assets":L"Segoe UI",nullptr,weight,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"ru-RU",&f))){
                 f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                 f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                 DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};
@@ -85,7 +89,7 @@ struct Style {
         };
         make(Small,13);make(Normal,15,DWRITE_FONT_WEIGHT_NORMAL);make(Button,15);
         make(Title,23,DWRITE_FONT_WEIGHT_BOLD);make(Big,29,DWRITE_FONT_WEIGHT_BOLD);
-        make(Symbol,17,DWRITE_FONT_WEIGHT_NORMAL);make(Mark,21,DWRITE_FONT_WEIGHT_NORMAL);
+        make(Symbol,17,DWRITE_FONT_WEIGHT_NORMAL);make(Mark,21,DWRITE_FONT_WEIGHT_NORMAL);make(Emblem,32,DWRITE_FONT_WEIGHT_NORMAL);
     }
     static D2D1_COLOR_F color(COLORREF c,float alpha=1){
         return D2D1::ColorF(GetRValue(c)/255.f,GetGValue(c)/255.f,GetBValue(c)/255.f,alpha);
@@ -150,7 +154,13 @@ struct Style {
         front(1.77f,5,RGB(216,201,255));front(1.59f,2,RGB(122,255,238));
         target->SetTransform(D2D1::Matrix3x2F::Identity());
         dot(x+r*1.53f,y-r*.69f,5,white);
-        float top=h*.5f-50,tw=w*.55f;
+        if(h<106){
+            label(mode,Small,RGB(167,255,235),22,h/2-32,w*.6f,22);
+            label(profile,Title,white,21,h/2-8,w*.6f,35);
+            label(L"\uE76C",Symbol,white,w-36,0,30,h,true);
+            return;
+        }
+        float top=h*.5f-50,tw=w*.60f;
         label(L"\uE7FC",Symbol,RGB(124,255,227),24,top,24,22);
         label(mode,Small,RGB(167,255,235),50,top,tw-26,22);
         label(profile,Big,white,24,top+21,tw,46);
@@ -158,17 +168,17 @@ struct Style {
         label(L"\uE76C",Symbol,white,w-36,0,30,h,true);
     }
     void cards(float w,float h){
-        const wchar_t* names[]={L"Процессор",L"Оперативная память",L"GameShift"};
+        const wchar_t* names[]={L"Процессор",L"Оперативная память",L"GameShift · CPU"};
         COLORREF marks[]={accent,mint,dark?RGB(112,189,255):RGB(37,106,191)};
         float cw=(w-24)/3;
         for(int i=0;i<3;i++){
             float x=i*(cw+12),cy=h/2,r=min(23.f,h*.22f);
             box(x,0,cw,h,14,edge);box(x+1,1,cw-2,h-2,13,surface);
             auto value=levels[i];
-            label(names[i],Small,sub,x+16,cy-43,cw-23,21);
+            label(names[i],h>=132?Button:Small,sub,x+16,cy-43,cw-23,21);
             auto metric=value<0?S(L"—"):num(value,i==2?3:1)+L" %";
             replace(metric.begin(),metric.end(),L'.',L',');
-            label(metric,Title,fg,x+16,cy-21,cw-77,38);
+            label(metric,cw>284?Big:Title,fg,x+16,cy-21,cw-77,38);
             label(details[i],Small,sub,x+16,cy+20,cw-24,23);
             float cx=x+cw-40;
             target->DrawEllipse(D2D1::Ellipse({cx,cy},r,r),ink(edge),4);
@@ -187,15 +197,20 @@ struct Style {
     void systemPanel(float w,float h,bool hot){
         box(0,0,w,h,14,hot?accent:edge);
         box(1,1,w-2,h-2,13,hot?hover:surface);
-        const float row=min(48.f,(h-8)/2),y=(h-2*row)/2;
-        for(int i=0;i<2;i++){
+        int count=h>218?4:h>164?3:2;
+        const float row=min(70.f,(h-8)/count),y=(h-count*row)/2;
+        const wchar_t* icons[]={L"\uE950",L"\uE7F4",L"\uE9D9",L"\uE7F4"};
+        const wchar_t* labels[]={L"Процессор",L"Видеокарта",L"Память",L"Экран"};
+        const S* values[]={&processor,&graphics,&memory,&screen};
+        for(int i=0;i<count;i++){
             float cy=y+row*(i+.5f);
-            box(16,cy-15,30,30,9,active);
-            label(i?L"\uE7F4":L"\uE950",Symbol,accent,16,cy-15,30,30,true);
-            label(i?L"Видеокарта":L"Процессор",Small,sub,58,cy-14,105,28);
-            label(i?graphics:processor,Button,fg,165,cy-14,w-207,28);
+            auto tone=i==1||i==3?mint:accent;
+            box(16,cy-15,30,30,9,tone,.14f);
+            label(icons[i],Symbol,tone,16,cy-15,30,30,true);
+            label(labels[i],Small,sub,58,cy-14,105,28);
+            label(*values[i],Button,fg,165,cy-14,w-207,28);
+            if(i)box(58,cy-row/2,w-99,1,0,edge);
         }
-        box(58,h/2,w-99,1,0,edge);
         label(L"\uE76C",Symbol,sub,w-35,0,27,h,true);
     }
     void gameRow(float w,float h,const GameRow& game,bool selected){
@@ -215,15 +230,34 @@ struct Style {
         label(game.excluded?L"Только вручную":L"Общий режим",Small,shade,w-157,h/2-14,142,28,true);
     }
     void paint(UINT id,const S& title,float w,float h,bool chosen,bool hot){
+        if(id==150){board.paint(*this,w,h);return;}
+        if(id==151){
+            box(0,0,w,h,11,hot?active:surface);
+            label(title==L"Текст"?L"\uE8A5":L"\uE80A",Symbol,accent,5,0,27,h,true);
+            label(title,Small,hot?accent:fg,30,0,w-34,h,true);return;
+        }
+        if(id==152){
+            box(0,0,w,h,12,surface);
+            label(L"\uE774",Symbol,mint,9,0,35,h,true);
+            label(L"IPv4",Button,fg,50,0,58,h);
+            label(L"Адрес нужен только для проверки задержки",Small,sub,110,0,w-116,h);return;
+        }
+        if(id==153){
+            label(L"Sasha Studios",Small,sub,12,0,w-95,h);
+            box(w-77,h/2-13,74,26,9,active);
+            label(L"0.8  Тест",Small,accent,w-77,h/2-13,74,26,true);return;
+        }
         if(id==140){diagnostics.paint(*this,w,h);return;}
         if(id==130){performance.paint(*this,w,h);return;}
         if(id==90){label(title,Title,fg,51,0,w-51,h);return;}
         if(id==91){
-            label(title.substr(0,title.find(L"     /")),Title,fg,0,0,292,h);
+            const auto caption=title.substr(0,title.find(L"     /"));
+            label(caption,Title,fg,0,0,min(285.f,w),h);
             auto mark=warning?RGB(225,137,47):mint;
-            float origin=state.size()<23?w-169:278;
-            if(state.size()<23)box(origin-10,h/2-15,174,30,15,surface);
-            dot(origin+6,h/2,4,mark);label(state,Small,warning?fg:sub,origin+18,0,w-origin-20,h);return;
+            float pill=clamp(40.f+float(state.size())*7.4f,154.f,max(154.f,w-270));
+            float x=w-pill;
+            box(x,h/2-16,pill,32,16,warning?mark:surface,warning?.15f:1.f);
+            dot(x+16,h/2,4,mark);label(state,Small,warning?fg:sub,x+28,0,pill-35,h);return;
         }
         if(id==94){hero(w,h,hot);return;}
         if(id==95){cards(w,h);return;}
@@ -238,7 +272,7 @@ struct Style {
         }
         if(id==98){systemPanel(w,h,hot);return;}
         if(id==99){
-            label(expanded?L"Свернуть   ↑":L"Подробнее   →",Small,hot?fg:accent,0,0,w,h,true);
+            label(expanded?L"Свернуть   ↑":L"Подробнее   ↓",Small,hot?fg:accent,0,0,w,h,true);
             return;
         }
         if(id==122){
@@ -247,8 +281,8 @@ struct Style {
             label(title,Title,fg,18,h/2-20,w-36,36,true);
             label(title==L"Нет совпадений"?L"Измените запрос или нажмите «Сбросить».":L"Нажмите «Добавить игру» и выберите её EXE-файл.",Normal,sub,16,h/2+24,w-32,26,true);return;
         }
-        if(id==126){label(L"Поиск",Small,sub,0,0,w,h,true);return;}
-        if(id==123){label(title,Small,sub,1,0,w,h);return;}
+        if(id==126){label(L"\uE721",Symbol,accent,0,0,w,h,true);return;}
+        if(id==123){dot(8,h/2,4,mint);label(title,Small,sub,23,0,w-23,h);return;}
         if(id==124){label(title,Small,hot?fg:accent,1,0,w,h,true);return;}
         if(id==125){
             box(0,0,w,h,10,surface);
@@ -261,6 +295,14 @@ struct Style {
             if(chosen)box(0,h/2-9,3,18,1.5f,accent);
             label(symbols[id-100],Symbol,chosen?accent:sub,10,0,32,h,true);
             label(title,chosen?Button:Normal,chosen?accent:fg,49,0,w-50,h);
+            return;
+        }
+        if(id>=200&&id<=205&&(section==2||section==3||(section==4&&activeTab>0))){
+            chosen=int(id)-200==activeTab;
+            box(0,0,w,h,11,chosen?accent:edge);
+            box(1,1,w-2,h-2,10,chosen?active:hot?hover:surface);
+            if(chosen)box(w*.33f,h-4,w*.34f,3,1.5f,accent);
+            label(title,w<170?Small:Button,chosen?accent:fg,4,0,w-8,h,true);
             return;
         }
         if(chosen)gradient(w,h,hot?RGB(148,102,255):RGB(127,80,250),RGB(89,53,218));
@@ -291,6 +333,13 @@ struct Style {
             DrawTextW(d.hDC,game?game->path.c_str():title,-1,&d.rcItem,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         }
         if(d.CtlID==90&&painted)DrawIconEx(d.hDC,px(5),(d.rcItem.bottom-px(36))/2,appIcon(px(36)),px(36),px(36),0,nullptr,DI_NORMAL);
-        if((d.itemState&ODS_FOCUS)&&!(d.itemState&ODS_NOFOCUSRECT))DrawFocusRect(d.hDC,&d.rcItem);
+        if((d.itemState&ODS_FOCUS)&&!(d.itemState&ODS_NOFOCUSRECT)&&
+            (SendMessageW(d.hwndItem,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS)==0){
+            auto ring=CreatePen(PS_SOLID,px(2),chosen?mint:accent);
+            auto old=SelectObject(d.hDC,ring),brush=SelectObject(d.hDC,GetStockObject(HOLLOW_BRUSH));
+            RECT rc=d.rcItem;InflateRect(&rc,-px(2),-px(2));
+            RoundRect(d.hDC,rc.left,rc.top,rc.right,rc.bottom,px(19),px(19));
+            SelectObject(d.hDC,brush);SelectObject(d.hDC,old);DeleteObject(ring);
+        }
     }
 };

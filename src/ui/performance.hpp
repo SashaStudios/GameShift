@@ -52,10 +52,10 @@ struct PerformancePanel {
         panel(0,top,w,tableH);
         if(state==State::empty||state==State::invalid){
             float band=tableH/3;
-            const wchar_t* titles[]={L"Подготовьте сцену",L"Соберите две серии",L"Проверьте разницу"};
-            const wchar_t* stepsText[]={L"Запустите игру из профиля. Выберите один маршрут и прогрейте игру.",
+            const wchar_t* titles[]={L"Подготовьте сцену",L"Запишите по три замера",L"Проверьте разницу"};
+            const wchar_t* stepsText[]={L"Запустите игру из профиля. Пройдите выбранный маршрут один раз.",
                 L"Чередуйте «До» и «После». Подойдут записи DXGI или файлы PresentMon.",
-                L"Сверьте FPS, просадки и длинные кадры. Сохраните результат в отчёт."};
+                L"Сравните FPS и время кадра. Сохраните результат в отчёте."};
             for(int i=0;i<3;i++){
                 float y=top+band*(i+.5f);
                 if(i)t.box(22,y-band/2,w-44,1,0,t.edge);

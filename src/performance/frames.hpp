@@ -43,6 +43,7 @@ struct Series {
     string game;
     vector<Sample> runs[2];
     set<string> sources;
+    vector<string> runSources[2];
     wstring livePath;
     bool addLive(int group,const wstring& path,Sample sample){
         if(group<0||group>1||path.empty()||!game.empty()||
@@ -77,7 +78,19 @@ struct Series {
         }
         auto result=analyze(move(ms));
         if(!stream.eof()||!result||(!game.empty()&&name!=game))return false;
-        game=name;sources.insert(source);runs[group].push_back(*result);return true;
+        game=name;sources.insert(source);runSources[group].push_back(source);
+        runs[group].push_back(*result);return true;
+    }
+    bool removeRun(int group,size_t index){
+        if(group<0||group>1||index>=runs[group].size())return false;
+        if(livePath.empty()){
+            if(runSources[group].size()!=runs[group].size())return false;
+            sources.erase(runSources[group][index]);
+            runSources[group].erase(runSources[group].begin()+index);
+        }
+        runs[group].erase(runs[group].begin()+index);
+        if(runs[0].empty()&&runs[1].empty())*this={};
+        return true;
     }
     struct Range {double minimum,middle,maximum;};
     Range range(int group,double Sample::*field)const{
@@ -87,14 +100,25 @@ struct Series {
         auto bounds=minmax_element(v.begin(),v.end());
         return {*bounds.first,median(v),*bounds.second};
     }
-    optional<double> delta()const{
-        vector<double> values[2];double lo=1e20,hi=0;
-        if(runs[0].size()!=runs[1].size()||runs[0].size()<3)return {};
-        for(int i=0;i<2;i++)for(auto r:runs[i]){
-            lo=min(lo,r.seconds);hi=max(hi,r.seconds);values[i].push_back(r.fps);
+    enum class State { empty, insufficient, unequal, duration, invalid, ready };
+    State state()const{
+        if(runs[0].empty()&&runs[1].empty())return State::empty;
+        double lo=INFINITY,hi=0;
+        for(const auto& group:runs)for(const auto& r:group){
+            for(double v:{r.seconds,r.fps,r.low,r.rare,r.median,r.p95,r.p99})
+                if(!isfinite(v)||v<=0)return State::invalid;
+            lo=min(lo,r.seconds);hi=max(hi,r.seconds);
         }
-        if(hi>lo*1.05)return {};
-        return (median(values[1])/median(values[0])-1)*100;
+        if(hi>lo*1.05)return State::duration;
+        if(runs[0].size()<3||runs[1].size()<3)return State::insufficient;
+        if(runs[0].size()!=runs[1].size())return State::unequal;
+        return State::ready;
+    }
+    optional<double> delta()const{
+        if(state()!=State::ready)return {};
+        double d=(range(1,&Sample::fps).middle/range(0,&Sample::fps).middle-1)*100;
+        if(!isfinite(d))return {};
+        return d;
     }
 };
 }

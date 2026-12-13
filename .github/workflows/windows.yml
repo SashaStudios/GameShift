@@ -33,6 +33,9 @@ jobs:
           $chart = [Drawing.Bitmap]::FromFile((Join-Path $PWD 'build/lab-test.bmp'))
           try { $chart.Save((Join-Path $PWD 'GameShift-Lab-Test.png'), [Drawing.Imaging.ImageFormat]::Png) }
           finally { $chart.Dispose() }
+          $summary = [Drawing.Bitmap]::FromFile((Join-Path $PWD 'build/diagnostics-test.bmp'))
+          try { $summary.Save((Join-Path $PWD 'GameShift-Diagnostics-Test.png'), [Drawing.Imaging.ImageFormat]::Png) }
+          finally { $summary.Dispose() }
           ./qa/measure.ps1 -Exe ./build/Release/GameShift.exe -Mode Smoke | Tee-Object -FilePath smoke.json
           New-Item -ItemType Directory -Path preview
           Copy-Item build/Release/GameShift.exe,docs/PREVIEW.md,smoke.json -Destination preview

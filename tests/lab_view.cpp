@@ -49,11 +49,33 @@ int main(){
     REQUIRE(colored>200)
     BITMAPFILEHEADER file{};file.bfType=0x4d42;file.bfOffBits=sizeof(file)+sizeof(head);
     file.bfSize=file.bfOffBits+840*510*4;
-    ofstream out("lab-test.bmp",ios::binary);
-    out.write(reinterpret_cast<char*>(&file),sizeof(file));
-    out.write(reinterpret_cast<char*>(&head),sizeof(head));
-    out.write(static_cast<char*>(pixels),840*510*4);
-    out.close();REQUIRE(out)
+    auto save=[&](const char* name){
+        ofstream out(name,ios::binary);
+        out.write(reinterpret_cast<char*>(&file),sizeof(file));
+        out.write(reinterpret_cast<char*>(&head),sizeof(head));
+        out.write(static_cast<char*>(pixels),840*510*4);
+        out.close();return out.good();
+    };
+    REQUIRE(save("lab-test.bmp"))
+    // This dataset exists only in the test target. It is not linked into GameShift.exe.
+    insight::Capture fixture;
+    fixture.when=L"0000-00-00 УЧЕБНЫЕ ДАННЫЕ";
+    fixture.game=true;fixture.logs.fill(0);fixture.battery=false;
+    fixture.hz=60;fixture.maximum=165;fixture.package=57;
+    fixture.cpu={20,34,28,47,33,37,56,39,44,38};
+    fixture.thread={73,96,99,100,79,97,98,96,92,99};
+    fixture.engine={32,57,44,72,75,64,90,81,65,83};
+    fixture.memory={43,43,45,46,52,56,55,53,53,54};
+    fixture.temperature={51,54,55,58,59,62,65,66,68,67};
+    auto& panel=style.diagnostics;
+    panel.last=insight::review(fixture);
+    REQUIRE(panel.last->checks.size()==2&&panel.last->thread.sustained())
+    REQUIRE(panel.last->details.find(L"УЧЕБНЫЕ ДАННЫЕ")!=S::npos)
+    draw.CtlID=140;
+    style.draw(draw,false);
+    GdiFlush();
+    REQUIRE(style.target&&save("diagnostics-test.bmp"))
+    REQUIRE(GetPixel(dc,50,50)!=style.base)
     SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);DestroyWindow(w);
     return 0;
 }

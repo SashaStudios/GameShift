@@ -1,5 +1,6 @@
 #include "../network/connections.hpp"
-#include "../performance/results.hpp"
+#include "../performance/html.hpp"
+#include "../performance/import.hpp"
 #include "../recovery/worker.hpp"
 #include "../performance/background.hpp"
 #include "profiles.hpp"
@@ -21,7 +22,7 @@ vector<vector<S>> actions={
     {L"По памяти",L"Службы",L"Задачи",L"Нагрузка • 3 с"},
     {L"Измерить трафик",L"Проверить IPv4",L"По программам",L"Соединения"},
     {L"Оборудование",L"События Windows",L"Нагрузка по ядрам"},
-    {L"До • CSV",L"После • CSV",L"Сравнить",L"Сбросить",L"FPS • 60 с",L"Экспорт"},
+    {L"До • CSV",L"После • CSV",L"Сравнить",L"Сбросить",L"FPS • 60 с",L"Экспорт CSV"},
     {L"Добавить игру",L"Удалить профиль",L"Включить авто",L"Только вручную"},
     {L"Обновить",L"Восстановить"},
     {L"Сменить тему",L"Открыть папку",L"Ресурсы GameShift"},
@@ -35,7 +36,7 @@ const wchar_t* hints[]={
     L"Для сравнения запишите по три замера в одной и той же сцене игры.",
     L"",L"Здесь можно проверить, вернулся ли исходный приоритет после игры.",
     L"Настройки сохраняются на этом компьютере.",
-    L"GameShift  0.5.1 preview     •     Sasha Studios"
+    L"GameShift  0.6 preview     •     Sasha Studios"
 };
 constexpr UINT trayEvent=WM_APP+10;
 HWND win,body,field,statusBar;
@@ -226,7 +227,7 @@ void layout(){
     updateText(97,settings.dark?L"Светлая тема":L"Тёмная тема");
     actions[0][0]=settings.games.empty()?L"Добавить игру":L"Оптимизировать";
     int n=int(actions[page].size());
-    int cols=n==6&&width<px(760)?3:n;
+    int cols=n;
     int top=px(78),banner=clamp(height/4,px(116),px(196));
     place(94,left,top,width,banner);
     if(!page)top+=banner+px(14);
@@ -258,16 +259,35 @@ void layout(){
     ShowWindow(GetDlgItem(win,98),page==0&&!theme.expanded?SW_SHOW:SW_HIDE);
     ShowWindow(body,page||theme.expanded?SW_SHOW:SW_HIDE);
     libraryView.layout(theme,page==6,left,width,height);
+    const bool labPage=page==5;
+    auto& view=theme.performance;
+    if(labPage){
+        int footer=height-px(60);
+        place(130,left,y,width,footer-y-px(4));
+        const int pitch=width+px(10);
+        for(int i=0;i<3;i++)place(131+i,left+i*pitch/3,footer,(i+1)*pitch/3-i*pitch/3-px(10),px(40));
+        updateText(130,view.hint());
+        updateText(131,view.details?L"Показать график":L"Все замеры");
+        bool any=!series.runs[0].empty()||!series.runs[1].empty();
+        EnableWindow(GetDlgItem(win,132),any&&!view.busy);
+        EnableWindow(GetDlgItem(win,133),view.data.compared&&!view.busy);
+        EnableWindow(GetDlgItem(win,205),any&&!view.busy);
+        EnableWindow(GetDlgItem(win,203),any&&!view.busy);
+        EnableWindow(GetDlgItem(win,202),view.data.state==lab::Series::State::ready&&!view.busy);
+        ShowWindow(body,view.details?SW_SHOW:SW_HIDE);
+    }
+    for(int id:{130,131,132,133})ShowWindow(GetDlgItem(win,id),labPage&&(id!=130||!view.details)?SW_SHOW:SW_HIDE);
     if(page==6){
         y=height-px(92);
         libraryView.selection(settings);
-    }else if(page){
+    }else if(page&&!labPage){
         place(125,left,y,width,px(41));updateText(125,hints[page]);
         y+=px(page==3?99:53);
     }
-    ShowWindow(GetDlgItem(win,125),page&&page!=6?SW_SHOW:SW_HIDE);
-    place(92,left,y,width,height-y-px(20));
-    RECT textBox{px(16),px(10),width-px(16)-GetSystemMetricsForDpi(SM_CXVSCROLL,theme.dpi),height-y-px(28)};
+    ShowWindow(GetDlgItem(win,125),page&&page!=6&&!labPage?SW_SHOW:SW_HIDE);
+    const int bottom=height-px(labPage?70:20);
+    place(92,left,y,width,bottom-y);
+    RECT textBox{px(16),px(10),width-px(16)-GetSystemMetricsForDpi(SM_CXVSCROLL,theme.dpi),bottom-y-px(8)};
     SendMessageW(body,EM_SETRECTNP,0,LPARAM(&textBox));
     RedrawWindow(win,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
 }
@@ -280,10 +300,11 @@ S stats(){
     S s=series.livePath.empty()?L"Интервалы PresentMon   •   мс между Present, без оценки вывода на экран\r\n":L"Замеры DXGI за 60 секунд   •   успешные вызовы Present\r\n";
     s+=L"\r\nГотово   •   до "+to_wstring(series.runs[0].size())+L"   /   после "+to_wstring(series.runs[1].size())+L"   •   минимум по 3 замера.\r\n";
     if(series.runs[0].empty()&&series.runs[1].empty())
-        return s+L"\r\n1. Добавьте игру в профили, запустите её и прогрейте сцену.\r\n\r\n2. Нажмите «FPS • 60 с» или загрузите запись PresentMon. Чередуйте замеры до и после изменения.\r\n\r\n3. Нажмите «Сравнить», затем «Экспорт», чтобы сохранить таблицу. До экспорта данные хранятся только в памяти.";
+        return s+L"\r\n1. Добавьте игру в профили, запустите её и прогрейте сцену.\r\n\r\n2. Нажмите «FPS • 60 с» или загрузите запись PresentMon. Чередуйте замеры до и после изменения.\r\n\r\n3. Нажмите «Сравнить», затем «Экспорт CSV», чтобы сохранить таблицу. До экспорта данные хранятся только в памяти.";
     for(int i=0;i<2;i++){
         s+=i?L"\r\nПОСЛЕ\r\n":L"\r\nДО\r\n";
-        for(auto r:series.runs[i])s+=num(r.seconds,1)+L" с    "+num(r.fps,2)+L" FPS    1% Low "+num(r.low,1)+L"    0,1% Low "+num(r.rare,1)+L"\r\nМедиана "+num(r.median,2)+L" мс    p95 "+num(r.p95,2)+L"    p99 "+num(r.p99,2)+L"    Длинных кадров "+to_wstring(r.stalls)+L"\r\n";
+        size_t number=0;
+        for(auto r:series.runs[i])s+=L"№ "+to_wstring(++number)+L"     "+num(r.seconds,1)+L" с    "+num(r.fps,2)+L" FPS    1% Low "+num(r.low,1)+L"    0,1% Low "+num(r.rare,1)+L"\r\nМедиана "+num(r.median,2)+L" мс    p95 "+num(r.p95,2)+L"    p99 "+num(r.p99,2)+L"    Длинных кадров "+to_wstring(r.stalls)+L"\r\n";
     }
     if(!series.livePath.empty())return s+L"\r\nЧередуйте замеры до и после в одной сцене. Нужно минимум по три записи каждой группы. Для импорта CSV сначала сбросьте серию.";
     return s+L"\r\nЗагрузите по три разных записи для каждой серии. Выберите один процесс и одну цепочку вывода в каждом CSV. Длительности должны отличаться не более чем на 5%.";
@@ -306,27 +327,59 @@ void selectPage(int i){
     }
 }
 S comparison(){
-    S out=L"Сравнение серий   •   до → после\r\nМедиана и диапазон от минимума до максимума\r\n\r\n";
-    auto trend=lab::trend(series.range(0,&lab::Sample::fps),series.range(1,&lab::Sample::fps));
-    if(trend==lab::Trend::overlapping)out+=L"Диапазоны FPS пересекаются. Повторите тест в той же сцене, прежде чем делать вывод.\r\n\r\n";
-    else if(trend==lab::Trend::higher)out+=L"Во всех замерах «После» FPS выше, чем в каждом замере «До». Проверьте также 1% Low.\r\n\r\n";
-    else out+=L"Во всех замерах «После» FPS ниже. Верните исходный режим и повторите проверку.\r\n\r\n";
+    const auto& view=theme.performance.data;
+    S out=lab::guidance(view)+L"\r\n\r\nМедианы и диапазоны   •   до → после\r\n";
     auto format=[](lab::Series::Range r){
-        return num(r.middle,2)+L" ["+num(r.minimum,2)+L" – "+num(r.maximum,2)+L"]";
+        return lab::fmt(r.middle)+L" ["+lab::fmt(r.minimum)+L" – "+lab::fmt(r.maximum)+L"]";
     };
-    auto metric=[&](S label,double lab::Sample::*member){
-        auto a=series.range(0,member),b=series.range(1,member);
-        double change=100.*(b.middle/a.middle-1.);
-        out+=label+L"    "+format(a)+L" → "+format(b)+L"    ("+
-             (change>0?L"+":L"")+num(change,2)+L"%)\r\n";
-    };
-    metric(L"FPS",&lab::Sample::fps);
-    metric(L"1% Low",&lab::Sample::low);
-    metric(L"0,1% Low",&lab::Sample::rare);
-    metric(L"Кадр, мс",&lab::Sample::median);
-    metric(L"p95, мс",&lab::Sample::p95);
-    metric(L"p99, мс",&lab::Sample::p99);
-    return out+L"\r\nДля FPS и Low больше — лучше. Для времени кадра меньше — лучше. Разница между сериями сама по себе не доказывает эффект оптимизации.\r\n\r\n"+stats();
+    for(size_t i=0;i<view.rows.size();++i){
+        const auto& row=view.rows[i];
+        out+=S(lab::metrics[i].label)+L"    "+format(row.before)+L" → "+format(row.after)+L"    ("+lab::difference(row)+L")\r\n";
+    }
+    return out+L"\r\nДля FPS и Low больше — лучше. Для времени кадра и количества длинных кадров меньше — лучше. «Разброс» означает, что диапазоны пересекаются. «Ровно» означает одинаковые значения во всех записях. Рост с нуля не имеет процентной оценки. Разница сама по себе не доказывает эффект оптимизации.\r\n\r\n"+stats();
+}
+void labChanged(bool confirmed=false,S status={}){
+    auto& view=theme.performance;
+    view.reset(series,confirmed,status);view.details=false;
+    results[5]=view.data.compared?comparison():stats();
+    if(page==5){layout();show(results[5]);}
+}
+void labBusy(const S& text){
+    auto& view=theme.performance;
+    view.busy=true;view.message=text;view.details=false;
+    displayResult(text);
+    layout();
+}
+void saveResults(bool html){
+    auto data=html?lab::htmlReport(series,theme.performance.data.compared):lab::exportRuns(series);
+    if(data.empty()){info(html?L"Сначала сравните серии замеров.":L"Сначала запишите FPS или импортируйте CSV.");return;}
+    if(!ask(html?L"Сохранить сравнение и графики в HTML? Отчёт не содержит названий игр и путей.":
+        L"Сохранить все замеры в CSV для Excel? В таблицу войдут источник, группа и числовые результаты без названий игр и путей."))return;
+    GUID guid{};wchar_t id[40]{};
+    if(FAILED(CoCreateGuid(&guid))||!StringFromGUID2(guid,id,40)){info(L"Не удалось подготовить имя файла.");return;}
+    auto dest=home()/(S(L"GameShift-")+id+(html?L".html":L".csv"));
+    if(!saveFile(dest,data)){info(L"Не удалось сохранить файл. Проверьте доступ и место на диске.");return;}
+    if(ask(L"Файл сохранён.\r\n"+dest.wstring()+L"\r\n\r\nОткрыть папку?"))ShellExecuteW(win,L"open",home().c_str(),nullptr,nullptr,SW_SHOW);
+}
+void removeSample(){
+    auto menu=CreatePopupMenu();if(!menu)return;
+    vector<pair<int,size_t>> rows;
+    vector<S> labels;
+    for(int g=0;g<2;g++){
+        if(g&&!rows.empty()&&!series.runs[1].empty())AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+        for(size_t j=0;j<series.runs[g].size();++j){
+            const auto r=series.runs[g][j];
+            rows.emplace_back(g,j);
+            labels.push_back(S(g?L"После":L"До")+L"  № "+to_wstring(j+1)+L"      "+lab::fmt(r.seconds)+L" с      "+lab::fmt(r.fps)+L" FPS");
+            AppendMenuW(menu,MF_STRING,rows.size(),labels.back().c_str());
+        }
+    }
+    RECT pos{};GetWindowRect(GetDlgItem(win,132),&pos);
+    auto answer=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,pos.left,pos.top,0,win,nullptr);
+    DestroyMenu(menu);
+    if(answer<=0||size_t(answer)>rows.size())return;
+    auto [g,j]=rows[answer-1];
+    if(ask(labels[answer-1]+L"\r\n\r\nУбрать только этот замер из серии? Исходные файлы останутся на диске. Прямой замер DXGI можно сохранить через экспорт до удаления.")&&series.removeRun(g,j))labChanged();
 }
 S resourceCheck(){
     auto before=GetTickCount64();
@@ -364,7 +417,7 @@ S resourceCheck(){
 }
 void action(int i){
     if(tracing&&page==jobPage&&((page==5&&i==4)||(page==3&&i==2))){
-        trace::cancel=true;displayResult(L"Останавливаю замер…");return;
+        trace::cancel=true;if(page==5)labBusy(L"Останавливаю замер…");else displayResult(L"Останавливаю замер…");return;
     }
     if(job.valid()&&page>=2&&page<=5){info(L"Дождитесь окончания проверки.");return;}
     if((page==3&&i==2)||(page==5&&i==4)){
@@ -379,7 +432,8 @@ void action(int i){
         recording={};
         trace::cancel=false;jobPage=page;tracing=true;
         actions[page][i]=L"Остановить";layout();
-        displayResult(frames?L"Идёт запись DXGI. Переключитесь в игру на 60 секунд.":L"Измерение трафика по процессам…");
+        if(frames)labBusy(L"Идёт запись DXGI. Переключитесь в игру на 60 секунд.");
+        else displayResult(L"Измерение трафика по процессам…");
         job=async(launch::async,[prefs=settings,frames]()->S{
             try{return trace::measure(prefs,frames,recording);}catch(...){return L"Не удалось выполнить измерение.";}
         });return;
@@ -404,48 +458,33 @@ void action(int i){
         }
     }else if(page==4)schedule(i==0?hardware:i==1?doctor:counters);
     else if(page==5){
-        if(i==5){
-            auto csv=lab::exportRuns(series);
-            if(csv.empty()){info(L"Сначала запишите FPS или импортируйте CSV.");return;}
-            if(!ask(L"Сохранить все замеры в таблицу? В неё войдут источник, группа и числовые результаты без названий игр и путей. Файл останется на этом компьютере."))return;
-            GUID guid{};wchar_t id[40]{};
-            if(FAILED(CoCreateGuid(&guid))||!StringFromGUID2(guid,id,40)){info(L"Не удалось подготовить имя файла.");return;}
-            auto dest=home()/(S(L"GameShift-")+id+L".csv");
-            if(!saveFile(dest,csv)){info(L"Не удалось сохранить таблицу. Проверьте доступ и место на диске.");return;}
-            if(ask(L"Таблица сохранена.\r\n"+dest.wstring()+L"\r\n\r\nОткрыть папку?"))ShellExecuteW(win,L"open",home().c_str(),nullptr,nullptr,SW_SHOW);
-            return;
-        }
+        if(i==5){saveResults(false);return;}
         if(i<2){
             if(!series.livePath.empty()){info(L"Для импорта CSV сначала сбросьте серию DXGI.");return;}
-            auto path=choose(win,true);if(path.empty())return;
-            jobPage=page;displayResult(L"Читаю запись PresentMon…");
-            job=async(launch::async,[path,i,next=series]()mutable -> S{
-                auto data=readFile(path,32*1024*1024);
-                if(!data)return L"Не удалось прочитать CSV до 32 МиБ.";
-                auto key=to_string(SelfPriority::hash(*data));
-                istringstream input(move(*data));
-                if(!next.add(input,i,key))return L"Нужна новая запись одной игры и цепочки, минимум 1000 корректных интервалов MsBetweenPresents.";
-                imported=move(next);
-                return L"Запись добавлена.";
+            auto files=lab::chooseCsv(win,i);if(files.empty())return;
+            jobPage=page;labBusy(L"Читаю файлы PresentMon…");
+            job=async(launch::async,[files=move(files),i,next=series]()mutable -> S{
+                auto error=lab::importCsv(files,i,next);
+                if(!error.empty())return error;
+                imported=move(next);return {};
             });
             return;
-        }else if(i==2){
-            auto d=series.delta();
-            if(!d){info(L"Проверьте число повторений и длительность записей.");return;}
-            if(ask(L"Игра, сцена, настройки, драйвер, питание и условия совпадали?"))
-                displayResult(comparison());
-            return;
-        }else{
-            if((!series.game.empty()||!series.livePath.empty())&&!ask(L"Сбросить обе серии? Исходные CSV останутся на диске."))return;
-            series={};
         }
-        displayResult(stats());
+        if(i==2){
+            if(!series.delta()){info(lab::guidance(theme.performance.data));return;}
+            labChanged(ask(L"Игра, сцена, разрешение, настройки, драйвер, питание и условия совпадали?"));
+            return;
+        }
+        if(i==3){
+            if((!series.game.empty()||!series.livePath.empty())&&!ask(L"Сбросить обе серии? Исходные CSV останутся на диске."))return;
+            series={};labChanged();return;
+        }
     }else if(page==6){
         if(task.active()){info(L"Сначала восстановите приоритет фоновой задачи.");return;}
         Settings next=settings;
         int preferred=libraryView.selected(settings);
         if(i==0){
-            auto file=choose(win,false);
+            auto file=chooseGame(win);
             if(file.empty())return;
             if(next.games.size()>=64||_wcsicmp(fs::path(file).extension().c_str(),L".exe")||any_of(next.games.begin(),next.games.end(),[&](auto& p){return !_wcsicmp(p.c_str(),file.c_str());})){info(L"Выберите новый EXE. Лимит — 64 профиля.");return;}
             if(next.automatic)next.manual|=1ull<<next.games.size();
@@ -477,7 +516,7 @@ void action(int i){
             if(ask(text+L"\r\n\r\nСохранить этот отчёт в папке GameShift?"))info(exportReport(text)?L"Отчёт сохранён. Папка доступна в настройках.":L"Ошибка записи отчёта.");
         }else{
             S url=L"https://github.com/SashaStudios/GameShift";
-            const wchar_t* suffix[]={L"",L"/issues/new?title=Bug%200.5.1",L"/issues/new?title=Idea%200.5.1",L"/releases"};
+            const wchar_t* suffix[]={L"",L"/issues/new?title=Bug%200.6",L"/issues/new?title=Idea%200.6",L"/releases"};
             ShellExecuteW(win,L"open",(url+suffix[i]).c_str(),nullptr,nullptr,SW_SHOW);
         }
     }
@@ -509,6 +548,11 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         child(122,L"STATIC",L"Пока нет игр",SS_OWNERDRAW);
         child(123,L"STATIC",L"",SS_OWNERDRAW);
         child(125,L"STATIC",L"",SS_OWNERDRAW);
+        child(126,L"STATIC",L"Поиск",SS_OWNERDRAW);
+        child(130,L"STATIC",L"",SS_OWNERDRAW);
+        child(131,L"BUTTON",L"Все замеры",BS_OWNERDRAW|WS_TABSTOP);
+        child(132,L"BUTTON",L"Убрать замер",BS_OWNERDRAW|WS_TABSTOP);
+        child(133,L"BUTTON",L"Отчёт HTML",BS_OWNERDRAW|WS_TABSTOP);
         libraryView.init(h);
         child(94,L"BUTTON",L"Игровые профили",BS_OWNERDRAW|WS_TABSTOP);
         child(95,L"STATIC",L"",SS_OWNERDRAW);
@@ -533,23 +577,31 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(job.valid()&&job.wait_for(chrono::seconds(0))==future_status::ready){
             S s;
             try{s=job.get();}catch(...){s=L"Проверка завершилась с ошибкой. Повторите замер.";}
-            if(jobPage==5){
-                if(imported){series=move(*imported);imported.reset();}
-                if(tracing&&recording.sample){
-                    if(series.addLive(liveGroup,recording.path,*recording.sample))
-                        s=(liveGroup==0?S(L"Добавлено в «До». "):S(L"Добавлено в «После». "))+s;
-                    else s=L"В серию не добавлено. Проверьте путь игры и длительность записи (57–63 с).\r\n"+s;
-                }
-                s+=L"\r\n\r\n"+stats();
-            }
             if(tracing){
-                tracing=false;
                 actions[3][2]=L"По программам";actions[5][4]=L"FPS • 60 с";
-                layout();
             }
-            results[jobPage]=s;
-            if(jobPage==4)summary=s.substr(0,2000);
-            if(jobPage==page)show(s);
+            if(jobPage==5){
+                bool accepted=false;
+                if(imported){series=move(*imported);imported.reset();accepted=true;}
+                if(tracing&&recording.sample){
+                    accepted=series.addLive(liveGroup,recording.path,*recording.sample);
+                    if(!accepted)s=L"В серию не добавлено. Проверьте путь игры и длительность записи (57–63 с).";
+                }
+                if(accepted)labChanged();
+                else{
+                    auto& view=theme.performance;
+                    view.busy=false;view.message=L"Замер не добавлен. Причина в подробностях.";
+                    view.details=true;
+                    results[5]=s+L"\r\n\r\n"+(view.data.compared?comparison():stats());
+                    if(page==5){layout();show(results[5]);}
+                }
+            }else{
+                results[jobPage]=s;
+                if(jobPage==4)summary=s.substr(0,2000);
+                if(jobPage==page)show(s);
+                if(tracing)layout();
+            }
+            tracing=false;
             jobPage=-1;
         }
         if(!IsIconic(h)&&IsWindowVisible(h)&&page==0)loadText=meter.sample();
@@ -568,12 +620,15 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             int id=LOWORD(wp);
             if(id==94&&page==0){selectPage(6);SetFocus(GetDlgItem(win,200));}
             if(id==97)swapTheme();
+            if(page==5&&id==131){theme.performance.details=!theme.performance.details;layout();}
+            if(page==5&&id==132&&!theme.performance.busy)removeSample();
+            if(page==5&&id==133&&!theme.performance.busy)saveResults(true);
             if(page==0&&(id==98||id==99)){theme.expanded=!theme.expanded;layout();SetFocus(GetDlgItem(win,99));}
             if(page==6&&id==124){SetWindowTextW(libraryView.search,L"");SetFocus(libraryView.search);}
             if(id>=100&&id<110)selectPage(id-100);
             if(id>=200&&id<200+int(actions[page].size()))action(id-200);
         }return 0;
-    case WM_DRAWITEM:{auto& d=*reinterpret_cast<DRAWITEMSTRUCT*>(lp);if(d.CtlID==121)libraryView.draw(d,theme,settings);else theme.draw(d,d.CtlID==UINT(100+page)||d.CtlID==200);return TRUE;}
+    case WM_DRAWITEM:{auto& d=*reinterpret_cast<DRAWITEMSTRUCT*>(lp);if(d.CtlID==121)libraryView.draw(d,theme,settings);else theme.draw(d,d.CtlID==UINT(100+page)||d.CtlID==((page==5&&theme.performance.data.state==lab::Series::State::ready)?202u:200u));return TRUE;}
     case WM_ERASEBKGND:{RECT r;GetClientRect(h,&r);FillRect(HDC(wp),&r,theme.bg);
         RECT divider{theme.px(239),theme.px(16),theme.px(239)+1,r.bottom-theme.px(16)};
         SetDCBrushColor(HDC(wp),theme.edge);FillRect(HDC(wp),&divider,(HBRUSH)GetStockObject(DC_BRUSH));return TRUE;}
@@ -619,7 +674,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hIcon=appIcon(32);
     if(!RegisterClassW(&c))return 2;
     int d=GetDpiForSystem();
-    auto h=CreateWindowW(c.lpszClassName,L"GameShift   •   Sasha Studios   /   0.5.1 preview",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT, min(MulDiv(1120,d,96),GetSystemMetrics(SM_CXSCREEN)),min(MulDiv(740,d,96),GetSystemMetrics(SM_CYSCREEN)),nullptr,nullptr,instance,nullptr);
+    auto h=CreateWindowW(c.lpszClassName,L"GameShift   •   Sasha Studios   /   0.6 preview",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT, min(MulDiv(1120,d,96),GetSystemMetrics(SM_CXSCREEN)),min(MulDiv(740,d,96),GetSystemMetrics(SM_CYSCREEN)),nullptr,nullptr,instance,nullptr);
     if(!h)return 3;
     ShowWindow(h,SW_SHOW);refresh();
     MSG m{};

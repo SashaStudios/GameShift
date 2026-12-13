@@ -63,6 +63,14 @@ inline std::wstring fmt(double value,int digits=2){
     s<<std::fixed<<std::setprecision(digits)<<value;
     auto v=s.str();std::replace(v.begin(),v.end(),L'.',L',');return v;
 }
+inline std::wstring durationText(Series::Range r){
+    const auto from=fmt(r.minimum,1),to=fmt(r.maximum,1);
+    return (from==to?from:from+L" – "+to)+L" с";
+}
+inline bool constantPair(const Pair& row){
+    return row.before.minimum==row.before.maximum&&row.after.minimum==row.after.maximum
+        &&row.before.minimum==row.after.minimum;
+}
 inline std::wstring difference(const Pair& row){
     if(!row.percent)return L"из нуля";
     double v=*row.percent;
@@ -74,6 +82,7 @@ inline std::wstring guidance(const Snapshot& s){
     using State=Series::State;
     if(s.compared){
         const int fps=s.rows[0].direction,low=s.rows[1].direction;
+        if(constantPair(s.rows[0]))return L"Средний FPS одинаков во всех записях. Проверьте 1% Low и время кадра.";
         if(fps>0&&low<0)return L"FPS вырос, но 1% Low снизился. Проверьте просадки.";
         if(fps<0&&low>0)return L"FPS снизился, но 1% Low вырос. Сравните плавность.";
         if(fps>0)return L"После изменения FPS выше во всех записях. Проверьте также 1% Low.";

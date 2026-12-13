@@ -162,7 +162,7 @@ inline Review review(const Capture& c){
         r.title=L"Явных признаков перегрузки нет";
         r.step=c.game?L"Проверьте 1% Low в той же сцене в разделе «Производительность».":L"Повторите проверку в игре, когда почувствуете замедление.";
     }
-    Text s=L"GameShift 0.7   •   Проверка компьютера   •   "+c.when+L"\r\n"+r.context+L"\r\n";
+    Text s=L"GameShift 0.8   •   Проверка компьютера   •   "+c.when+L"\r\n"+r.context+L"\r\n";
     s+=L"Измеряется весь компьютер. Связь с просадкой FPS нужно проверить отдельно.\r\n\r\n";
     if(r.checks.empty())s+=r.title+L". "+r.step+L"\r\n\r\n";
     size_t index=0;

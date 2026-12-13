@@ -2,7 +2,7 @@
 #include "../performance/results.hpp"
 #include "../recovery/worker.hpp"
 #include "../performance/background.hpp"
-#include "style.hpp"
+#include "profiles.hpp"
 #include "../performance/live.hpp"
 #include "../services/tasks.hpp"
 #include "../hardware/inventory.hpp"
@@ -22,21 +22,32 @@ vector<vector<S>> actions={
     {L"Измерить трафик",L"Проверить IPv4",L"По программам",L"Соединения"},
     {L"Оборудование",L"События Windows",L"Нагрузка по ядрам"},
     {L"До • CSV",L"После • CSV",L"Сравнить",L"Сбросить",L"FPS • 60 с",L"Экспорт"},
-    {L"Добавить игру",L"Удалить профиль",L"Авто • вкл/выкл",L"Исключения"},
+    {L"Добавить игру",L"Удалить профиль",L"Включить авто",L"Только вручную"},
     {L"Обновить",L"Восстановить"},
     {L"Сменить тему",L"Открыть папку",L"Ресурсы GameShift"},
     {L"GitHub",L"Ошибка",L"Идея",L"Версии",L"Отчёт"}
 };
+const wchar_t* hints[]={
+    L"",L"Сначала проверьте план. Любое изменение требует подтверждения.",
+    L"Список показывает снимок на момент проверки. Нажмите нужную кнопку для обновления.",
+    L"Адрес нужен только для проверки IPv4. Остальные измерения работают без него.",
+    L"Диагностика только читает данные компьютера. Настройки BIOS останутся прежними.",
+    L"Для сравнения запишите по три замера в одной и той же сцене игры.",
+    L"",L"Здесь можно проверить, вернулся ли исходный приоритет после игры.",
+    L"Настройки сохраняются на этом компьютере.",
+    L"GameShift  0.5.1 preview     •     Sasha Studios"
+};
 constexpr UINT trayEvent=WM_APP+10;
 HWND win,body,field,statusBar;
 Style theme;
+ProfileView libraryView;
 SelfPriority priority;
 worker::Session task;
 Transaction<SelfPriority> session{priority};
 Settings settings;
 bool prefsOK=false,autoStarted=false,autoPresent=false,suppressed=false,trayOK=false;
 int page=0,jobPage=-1;
-S games,video,loadText,summary,plan=L"Безопасный режим\r\n\r\nЕдинственное изменение — снизить приоритет GameShift с обычного до уровня ниже обычного. Интерфейс может отвечать медленнее. После выхода из последней игры приоритет восстановится.\r\n\r\nЭтот план не меняет другие программы, службы или сетевые настройки.";
+S games,video,loadText,summary,notice,plan=L"Безопасный режим\r\n\r\nЕдинственное изменение — снизить приоритет GameShift с обычного до уровня ниже обычного. Интерфейс может отвечать медленнее. После выхода из последней игры приоритет восстановится.\r\n\r\nЭтот план не меняет другие программы, службы или сетевые настройки.";
 Load meter;
 lab::Series series;
 future<S> job;
@@ -55,26 +66,37 @@ NOTIFYICONDATAW tray{sizeof(tray)};
 void info(S s){MessageBoxW(win,s.c_str(),L"GameShift",MB_OK|MB_ICONINFORMATION);}
 bool ask(S s){return MessageBoxW(win,s.c_str(),L"GameShift",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES;}
 void show(S s){SetWindowTextW(body,s.c_str());}
+void updateText(int id,const S& text){
+    HWND c=GetDlgItem(win,id);
+    wchar_t previous[512]{};
+    GetWindowTextW(c,previous,512);
+    if(text!=previous){
+        SetWindowTextW(c,text.c_str());InvalidateRect(c,nullptr,FALSE);
+    }
+}
 void refresh(){
     if(IsIconic(win))return;
     S state=!priority.valid||session.blocked||task.blocked?L"Оптимизация заблокирована. Откройте историю.":task.active()?task.status():session.active?L"Приоритет GameShift снижен":L"Без изменений";
     if(!prefsOK)state+=L"   •   Настройки не прочитаны";
     theme.state=state;theme.warning=!priority.valid||session.blocked||task.blocked||!prefsOK;
-    SetWindowTextW(statusBar,(S(pages[page])+L"     /     "+state).c_str());
-    InvalidateRect(statusBar,nullptr,FALSE);
+    updateText(91,S(pages[page])+L"     /     "+state);
     if(page==0){
         bool empty=settings.games.empty();
         theme.mode=settings.automatic?L"АВТОМАТИЧЕСКИЙ РЕЖИМ":L"РУЧНОЙ РЕЖИМ";
         theme.profile=games.empty()?(empty?L"Добавьте первую игру":L"Ожидание игры"):games;
-        theme.tip=empty?L"Открыть игровые профили  →":games.empty()?L"Профилей в списке • "+num(settings.games.size())+L"     Открыть  →":L"Игра обнаружена   •   Все профили  →";
+        theme.tip=empty?L"Открыть игровые профили  →":games.empty()?L"Профилей в списке • "+to_wstring(settings.games.size())+L"     Открыть  →":L"Игра обнаружена   •   Все профили  →";
         theme.levels={meter.system,meter.ram,meter.app};
-        theme.details={L"Общая нагрузка",meter.used,L"CPU  •  "+meter.working};
-        SetDlgItemTextW(win,94,(theme.mode+L"   "+theme.profile+L"   "+theme.tip).c_str());
+        theme.details={L"Общая нагрузка",meter.used,L"Память  •  "+meter.working};
+        for(auto& text:theme.details)replace(text.begin(),text.end(),L'.',L',');
+        theme.pressure=meter.ram>=90||!notice.empty();
+        theme.advice=!notice.empty()?notice:meter.ram>=90?L"Мало памяти. Проверьте фоновые приложения.":summary.empty()?L"":L"Результаты проверки доступны в разделе «Диагностика».";
+        updateText(96,L"Мой компьютер   "+theme.advice);
+        updateText(94,theme.mode+L"   "+theme.profile+L"   "+theme.tip);
         SetDlgItemTextW(win,95,loadText.c_str());
-        InvalidateRect(GetDlgItem(win,94),nullptr,FALSE);
+
         InvalidateRect(GetDlgItem(win,95),nullptr,FALSE);
         static S previous;
-        S data=cpu()+L"\r\n"+video+(meter.ram>=90?L"Высокая нагрузка на память. Проверьте фоновые приложения.\r\n":L"")+
+        S data=theme.processor+L"\r\n"+video+(meter.ram>=90?L"Высокая нагрузка на память. Проверьте фоновые приложения.\r\n":L"")+
             (summary.empty()?L"Для подробной диагностики нажмите «Проверить компьютер».":L"\r\n"+summary);
         if(previous!=data||!GetWindowTextLengthW(body)){show(data);previous=data;}
     }
@@ -108,14 +130,15 @@ void checkTask(){
 void scan(){
     auto list=processes(&settings);
     games=detect(settings,list);
+    libraryView.activity(profiles::running(settings,list));
     bool available=settings.automatic&&!detect(settings,list,true).empty();
     checkTask();
-    if(games.empty())suppressed=false;
+    if(games.empty()){suppressed=false;notice.clear();}
     if(session.active&&!session.blocked&&(games.empty()||(autoStarted&&!available)))session.restore();
     if(!session.active)autoStarted=false;
     if(available&&!autoPresent&&!task.active()&&!task.blocked&&!suppressed&&!session.active&&!session.blocked){
         autoStarted=session.start(true);
-        if(!autoStarted){suppressed=true;summary=L"Автоматический запуск пропущен. Проверьте журнал и исходный приоритет.";}
+        if(!autoStarted){suppressed=true;notice=L"Автозапуск пропущен. Проверьте историю.";}
     }
     autoPresent=available;
     refresh();
@@ -198,7 +221,10 @@ void layout(){
     place(90,px(15),px(10),px(222),px(58));
     int step=min(px(49),max(1,(height-px(100))/10));
     for(int i=0;i<10;i++)place(100+i,px(14),px(81)+step*i+(i>=8?px(12):0),px(216),step-px(3));
-    place(91,left,px(13),width,px(53));
+    place(91,left,px(13),width-px(54),px(53));
+    place(97,left+width-px(40),px(20),px(40),px(40));
+    updateText(97,settings.dark?L"Светлая тема":L"Тёмная тема");
+    actions[0][0]=settings.games.empty()?L"Добавить игру":L"Оптимизировать";
     int n=int(actions[page].size());
     int cols=n==6&&width<px(760)?3:n;
     int top=px(78),banner=clamp(height/4,px(116),px(196));
@@ -207,6 +233,7 @@ void layout(){
     for(int i=0;i<6;i++){
         auto c=GetDlgItem(win,200+i);
         if(i<n){
+            EnableWindow(c,TRUE);
             SetWindowTextW(c,actions[page][i].c_str());
             int pitch=width+px(10),col=i%cols;
             place(200+i,left+col*pitch/cols,top+px(52*(i/cols)),(col+1)*pitch/cols-col*pitch/cols-px(10),px(43));
@@ -214,20 +241,40 @@ void layout(){
         ShowWindow(c,i<n?SW_SHOW:SW_HIDE);
     }
     ShowWindow(field,page==3?SW_SHOW:SW_HIDE);
-    place(93,left,px(135),width,px(33));
-    int y=px(page==3?187:cols<n?192:140);
+    place(93,left,px(187),width,px(33));
+    int y=top+px(56+52*((n-1)/cols));
     if(!page){
         int cards=clamp(height/5,px(96),px(149));
         y=top+px(61);
         place(95,left,y,width,cards);
-        y+=cards+px(7);
-        place(96,left,y,width,px(37));y+=px(37);
+        y+=cards+px(9);
+        place(96,left,y,width-px(115),px(37));
+        place(99,left+width-px(112),y,px(112),px(37));
+        updateText(99,theme.expanded?L"Свернуть":L"Подробнее");
+        y+=px(37);
+        place(98,left,y,width,min(px(143),height-y-px(20)));
     }
-    for(int id:{94,95,96})ShowWindow(GetDlgItem(win,id),page?SW_HIDE:SW_SHOW);
+    for(int id:{94,95,96,99})ShowWindow(GetDlgItem(win,id),page?SW_HIDE:SW_SHOW);
+    ShowWindow(GetDlgItem(win,98),page==0&&!theme.expanded?SW_SHOW:SW_HIDE);
+    ShowWindow(body,page||theme.expanded?SW_SHOW:SW_HIDE);
+    libraryView.layout(theme,page==6,left,width,height);
+    if(page==6){
+        y=height-px(92);
+        libraryView.selection(settings);
+    }else if(page){
+        place(125,left,y,width,px(41));updateText(125,hints[page]);
+        y+=px(page==3?99:53);
+    }
+    ShowWindow(GetDlgItem(win,125),page&&page!=6?SW_SHOW:SW_HIDE);
     place(92,left,y,width,height-y-px(20));
     RECT textBox{px(16),px(10),width-px(16)-GetSystemMetricsForDpi(SM_CXVSCROLL,theme.dpi),height-y-px(28)};
     SendMessageW(body,EM_SETRECTNP,0,LPARAM(&textBox));
     RedrawWindow(win,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
+}
+void swapTheme(){
+    auto next=settings;next.dark=!next.dark;
+    savePrefs(next);
+    theme.init(win,settings.dark);layout();
 }
 S stats(){
     S s=series.livePath.empty()?L"Интервалы PresentMon   •   мс между Present, без оценки вывода на экран\r\n":L"Замеры DXGI за 60 секунд   •   успешные вызовы Present\r\n";
@@ -244,6 +291,7 @@ S stats(){
 void selectPage(int i){
 
     page=i;if(!i)show(L"");layout();refresh();
+    if(!IsWindowVisible(GetFocus())&&IsWindowVisible(win))SetFocus(GetDlgItem(win,100+page));
     if(!results[page].empty()){show(results[page]);return;}
     switch(page){
     case 1:show(taskDetails());break;
@@ -251,16 +299,10 @@ void selectPage(int i){
     case 3:show(L"Введите IPv4 выбранного узла в поле выше. Кнопка проверки отправит 10 запросов ICMP. Для локального измерения трафика адрес не требуется. «Соединения» показывает TCP и UDP по приложениям для IPv4 и IPv6. «По программам» измеряет скорость, если Windows разрешает сбор событий.");break;
     case 4:show(summary.empty()?L"Выберите проверку. Параметры оборудования останутся без изменений.":summary);break;
     case 5:show(stats());break;
-    case 6:{
-        S s=settings.automatic?L"Автоматический режим включён":L"Ручной режим";
-        s+=L"\r\nДобавьте саму игру. Для лаунчера и дочерней игры нужны отдельные пути.\r\n\r\n";
-        s+=L"Галочка в «Исключениях» оставляет игру только в ручном режиме. Новые игры при включённом авторежиме попадают в исключения.\r\n\r\n";
-        for(size_t j=0;j<settings.games.size();j++)s+=(settings.excluded(j)?S(L"Только вручную   •   "):S(L"По общему режиму   •   "))+settings.games[j]+L"\r\n";
-        show(s);break;
-    }
+    case 6:libraryView.refresh(settings);break;
     case 7:show(priority.history()+L"\r\n\r\nФоновая задача   •   последняя операция\r\n"+task.status());SendMessageW(body,EM_SETSEL,WPARAM(-1),-1);SendMessageW(body,WM_VSCROLL,SB_BOTTOM,0);break;
-    case 8:show(L"Настройки и пути игр хранятся на этом компьютере. Сворачивание переносит окно в трей. Закрытие завершает сессию. Автоматический режим включается в игровых профилях.");break;
-    case 9:show(L"GameShift   /   0.5 preview\r\nSasha Studios\r\n\r\nСборка для проверки. История изменений доступна на GitHub. Кнопка «Версии» открывает страницу выпусков без установки.\r\n\r\nКонфиденциальность\r\nТелеметрии нет. Отчёт сохраняется локально после просмотра. Формы GitHub публичны. Не публикуйте личные данные, пути и полные журналы.");break;
+    case 8:show(L"Оформление\r\nДля смены темы нажмите на солнце или луну в правом верхнем углу.\r\n\r\nПоведение окна\r\nСверните GameShift, чтобы оставить его в трее. Закрытие окна завершает сессию.\r\n\r\nИгровые профили\r\nВыберите игру в разделе «Игровые профили», чтобы задать исключение для автоматического режима.");break;
+    case 9:show(L"Сборка для проверки. История изменений доступна на GitHub. Кнопка «Версии» открывает страницу выпусков без установки.\r\n\r\nКонфиденциальность\r\nТелеметрии нет. Отчёт сохраняется локально после просмотра. Формы GitHub публичны. Не публикуйте личные данные, пути и полные журналы.");break;
     }
 }
 S comparison(){
@@ -285,19 +327,6 @@ S comparison(){
     metric(L"p95, мс",&lab::Sample::p95);
     metric(L"p99, мс",&lab::Sample::p99);
     return out+L"\r\nДля FPS и Low больше — лучше. Для времени кадра меньше — лучше. Разница между сериями сама по себе не доказывает эффект оптимизации.\r\n\r\n"+stats();
-}
-int pickProfile(int button){
-    if(settings.games.empty()){info(L"Сначала добавьте игру.");return -1;}
-    auto menu=CreatePopupMenu();if(!menu)return -1;
-    for(size_t i=0;i<settings.games.size();i++){
-        auto label=settings.games[i];
-        for(size_t j=0;(j=label.find(L'&',j))!=S::npos;j+=2)label.insert(j,1,L'&');
-        AppendMenuW(menu,MF_STRING|(button==3&&settings.excluded(i)?MF_CHECKED:0),i+1,label.c_str());
-    }
-    RECT pos{};GetWindowRect(GetDlgItem(win,200+button),&pos);
-    int selected=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,pos.left,pos.bottom,0,win,nullptr);
-    DestroyMenu(menu);
-    return selected>0&&size_t(selected)<=settings.games.size()?selected-1:-1;
 }
 S resourceCheck(){
     auto before=GetTickCount64();
@@ -355,6 +384,9 @@ void action(int i){
             try{return trace::measure(prefs,frames,recording);}catch(...){return L"Не удалось выполнить измерение.";}
         });return;
     }
+    if(page==0&&i==0&&settings.games.empty()){
+        selectPage(6);action(0);return;
+    }
     if(page==0||page==1||page==7){
         if(page==1&&i==1)chooseTask();
         else if(page==7&&i==0)selectPage(7);
@@ -411,14 +443,16 @@ void action(int i){
     }else if(page==6){
         if(task.active()){info(L"Сначала восстановите приоритет фоновой задачи.");return;}
         Settings next=settings;
+        int preferred=libraryView.selected(settings);
         if(i==0){
             auto file=choose(win,false);
             if(file.empty())return;
             if(next.games.size()>=64||_wcsicmp(fs::path(file).extension().c_str(),L".exe")||any_of(next.games.begin(),next.games.end(),[&](auto& p){return !_wcsicmp(p.c_str(),file.c_str());})){info(L"Выберите новый EXE. Лимит — 64 профиля.");return;}
             if(next.automatic)next.manual|=1ull<<next.games.size();
+            preferred=int(next.games.size());
             next.games.push_back(file);
         }else if(i==1||i==3){
-            int j=pickProfile(i);if(j<0)return;
+            int j=preferred;if(j<0||size_t(j)>=next.games.size())return;
             S prompt=i==1?L"Убрать игру из списка? Файл останется на диске.":next.excluded(j)?L"Разрешить автоматический режим для этой игры?":L"Оставить для этой игры только ручной режим?";
             if(!ask(prompt+L"\r\n"+next.games[j]))return;
             if(i==1)next.eraseGame(j);else next.manual^=1ull<<j;
@@ -428,9 +462,13 @@ void action(int i){
         }
         savePrefs(next);
         if(i==2&&!settings.automatic)stop();
-        autoPresent=false;scan();selectPage(6);
+        autoPresent=false;scan();
+        if(i==0)SetWindowTextW(libraryView.search,L"");
+        libraryView.refresh(settings,preferred);
+        if(libraryView.selected(settings)>=0)SetFocus(libraryView.list);
+        else SetFocus(GetDlgItem(win,200));
     }else if(page==8){
-        if(!i){auto next=settings;next.dark=!next.dark;savePrefs(next);theme.init(win,settings.dark);layout();}
+        if(!i)swapTheme();
         else if(i==2)schedule(resourceCheck);
         else if(home().is_absolute())ShellExecuteW(win,L"open",home().c_str(),nullptr,nullptr,SW_SHOW);
     }else if(page==9){
@@ -439,7 +477,7 @@ void action(int i){
             if(ask(text+L"\r\n\r\nСохранить этот отчёт в папке GameShift?"))info(exportReport(text)?L"Отчёт сохранён. Папка доступна в настройках.":L"Ошибка записи отчёта.");
         }else{
             S url=L"https://github.com/SashaStudios/GameShift";
-            const wchar_t* suffix[]={L"",L"/issues/new?title=Bug%200.5",L"/issues/new?title=Idea%200.5",L"/releases"};
+            const wchar_t* suffix[]={L"",L"/issues/new?title=Bug%200.5.1",L"/issues/new?title=Idea%200.5.1",L"/releases"};
             ShellExecuteW(win,L"open",(url+suffix[i]).c_str(),nullptr,nullptr,SW_SHOW);
         }
     }
@@ -455,13 +493,23 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         win=h;theme.init(win,settings.dark);
         auto child=[&](int id,const wchar_t* type,const wchar_t* title,DWORD flags){
             auto c=CreateWindowExW(0,type,title,WS_CHILD|WS_VISIBLE|flags,0,0,1,1,h,HMENU(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
-            if(id==94||id>=100)SetWindowSubclass(c,trackButton,1,0);
+            if((flags&BS_TYPEMASK)==BS_OWNERDRAW&&wcscmp(type,L"BUTTON")==0)SetWindowSubclass(c,trackButton,1,0);
             return c;
         };
         child(90,L"BUTTON",L"GameShift",BS_OWNERDRAW|WS_DISABLED);
         for(int i=0;i<10;i++)child(100+i,L"BUTTON",pages[i],BS_OWNERDRAW|WS_TABSTOP);
         for(int i=0;i<6;i++)child(200+i,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP);
         statusBar=child(91,L"STATIC",L"",SS_OWNERDRAW);
+        child(97,L"BUTTON",L"Сменить тему",BS_OWNERDRAW|WS_TABSTOP);
+        child(98,L"BUTTON",L"Оборудование",BS_OWNERDRAW|WS_TABSTOP);
+        child(99,L"BUTTON",L"Подробнее",BS_OWNERDRAW|WS_TABSTOP);
+        child(120,L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL|WS_BORDER);
+        child(124,L"BUTTON",L"Сбросить",BS_OWNERDRAW|WS_TABSTOP);
+        child(121,L"LISTBOX",L"",WS_TABSTOP|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL);
+        child(122,L"STATIC",L"Пока нет игр",SS_OWNERDRAW);
+        child(123,L"STATIC",L"",SS_OWNERDRAW);
+        child(125,L"STATIC",L"",SS_OWNERDRAW);
+        libraryView.init(h);
         child(94,L"BUTTON",L"Игровые профили",BS_OWNERDRAW|WS_TABSTOP);
         child(95,L"STATIC",L"",SS_OWNERDRAW);
         child(96,L"STATIC",L"Мой компьютер",SS_OWNERDRAW);
@@ -471,7 +519,15 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         tray.hWnd=h;tray.uID=1;tray.uFlags=NIF_ICON|NIF_TIP|NIF_MESSAGE;tray.uCallbackMessage=trayEvent;
         tray.hIcon=appIcon(theme.px(16));wcscpy_s(tray.szTip,L"GameShift");
         trayOK=Shell_NotifyIconW(NIM_ADD,&tray);
-        video=adapters();loadText=meter.sample();scan();selectPage(0);SetTimer(h,1,2000,nullptr);return 0;
+        video=adapters();
+        theme.processor=cpu();
+        theme.graphics=video.substr(0,video.find(L"\r\n"));
+        auto split=theme.graphics.find(L"   •   выделено ");
+        if(split!=S::npos)theme.graphics.erase(split);
+        if(theme.graphics==L"Видео   н/д")theme.graphics=L"Нет данных";
+        if(video.find(L"\r\n")+2<video.size())theme.graphics+=L"   •   ещё в подробностях";
+        SetDlgItemTextW(win,98,(theme.processor+L"   "+theme.graphics).c_str());
+        loadText=meter.sample();scan();selectPage(0);SetTimer(h,1,2000,nullptr);return 0;
     }
     case WM_TIMER:
         if(job.valid()&&job.wait_for(chrono::seconds(0))==future_status::ready){
@@ -497,20 +553,31 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             jobPage=-1;
         }
         if(!IsIconic(h)&&IsWindowVisible(h)&&page==0)loadText=meter.sample();
-        if(!settings.games.empty()&&(settings.automatic||session.active||task.active()||(!IsIconic(h)&&IsWindowVisible(h)&&page==0)))scan();
+        if(!settings.games.empty()&&(settings.automatic||session.active||task.active()||(!IsIconic(h)&&IsWindowVisible(h)&&(page==0||page==6))))scan();
         else if(IsWindowVisible(h)&&page==0)refresh();
         return 0;
+    case WM_MEASUREITEM:{
+        auto& item=*reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
+        if(item.CtlID==121){item.itemHeight=theme.px(75);return TRUE;}
+        break;
+    }
     case WM_COMMAND:
+        if(page==6&&LOWORD(wp)==120&&HIWORD(wp)==EN_CHANGE){libraryView.refresh(settings);return 0;}
+        if(page==6&&LOWORD(wp)==121&&HIWORD(wp)==LBN_SELCHANGE){libraryView.selection(settings);return 0;}
         if(HIWORD(wp)==BN_CLICKED){
             int id=LOWORD(wp);
-            if(id==94&&page==0)selectPage(6);
+            if(id==94&&page==0){selectPage(6);SetFocus(GetDlgItem(win,200));}
+            if(id==97)swapTheme();
+            if(page==0&&(id==98||id==99)){theme.expanded=!theme.expanded;layout();SetFocus(GetDlgItem(win,99));}
+            if(page==6&&id==124){SetWindowTextW(libraryView.search,L"");SetFocus(libraryView.search);}
             if(id>=100&&id<110)selectPage(id-100);
             if(id>=200&&id<200+int(actions[page].size()))action(id-200);
         }return 0;
-    case WM_DRAWITEM:{auto& d=*reinterpret_cast<DRAWITEMSTRUCT*>(lp);theme.draw(d,d.CtlID==UINT(100+page)||d.CtlID==200);return TRUE;}
+    case WM_DRAWITEM:{auto& d=*reinterpret_cast<DRAWITEMSTRUCT*>(lp);if(d.CtlID==121)libraryView.draw(d,theme,settings);else theme.draw(d,d.CtlID==UINT(100+page)||d.CtlID==200);return TRUE;}
     case WM_ERASEBKGND:{RECT r;GetClientRect(h,&r);FillRect(HDC(wp),&r,theme.bg);
         RECT divider{theme.px(239),theme.px(16),theme.px(239)+1,r.bottom-theme.px(16)};
         SetDCBrushColor(HDC(wp),theme.edge);FillRect(HDC(wp),&divider,(HBRUSH)GetStockObject(DC_BRUSH));return TRUE;}
+    case WM_CTLCOLORLISTBOX:SetBkColor(HDC(wp),theme.base);return LRESULT(theme.bg);
     case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:{
         bool plain=HWND(lp)==statusBar;SetTextColor(HDC(wp),theme.fg);SetBkColor(HDC(wp),plain?theme.base:theme.surface);
         return LRESULT(plain?theme.bg:theme.panel);
@@ -552,11 +619,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hIcon=appIcon(32);
     if(!RegisterClassW(&c))return 2;
     int d=GetDpiForSystem();
-    auto h=CreateWindowW(c.lpszClassName,L"GameShift   •   Sasha Studios   /   0.5 preview",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT, min(MulDiv(1120,d,96),GetSystemMetrics(SM_CXSCREEN)),min(MulDiv(740,d,96),GetSystemMetrics(SM_CYSCREEN)),nullptr,nullptr,instance,nullptr);
+    auto h=CreateWindowW(c.lpszClassName,L"GameShift   •   Sasha Studios   /   0.5.1 preview",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT, min(MulDiv(1120,d,96),GetSystemMetrics(SM_CXSCREEN)),min(MulDiv(740,d,96),GetSystemMetrics(SM_CYSCREEN)),nullptr,nullptr,instance,nullptr);
     if(!h)return 3;
     ShowWindow(h,SW_SHOW);refresh();
     MSG m{};
-    while(GetMessageW(&m,nullptr,0,0)>0)if(!IsDialogMessageW(h,&m)){TranslateMessage(&m);DispatchMessageW(&m);}
+    while(GetMessageW(&m,nullptr,0,0)>0){
+        if(page==6&&m.message==WM_KEYDOWN&&m.wParam=='F'&&(GetKeyState(VK_CONTROL)&0x8000)){
+            SetFocus(libraryView.search);SendMessageW(libraryView.search,EM_SETSEL,0,-1);continue;
+        }
+        if(!IsDialogMessageW(h,&m)){TranslateMessage(&m);DispatchMessageW(&m);}
+    }
     if(job.valid())job.wait();
     WSACleanup();if(SUCCEEDED(hr))CoUninitialize();CloseHandle(lock);
     return 0;

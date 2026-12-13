@@ -28,7 +28,9 @@ struct Style {
     HBRUSH bg=nullptr,panel=nullptr;
     COLORREF fg{},base{},surface{},sub{},edge{},accent{},active{},hover{},mint{};
     bool dark=true,warning=false;
-    S profile,tip,mode,state;
+    S profile,tip,mode,state,processor,graphics,advice;
+    bool expanded=false,pressure=false;
+    struct GameRow { S path; bool excluded; bool running; };
     array<double,3> levels{-1,-1,-1};
     array<S,3> details;
     ComPtr<ID2D1Factory> factory;
@@ -103,7 +105,7 @@ struct Style {
         if(SUCCEEDED(target->CreateGradientStopCollection(stops,2,&range))&&
            SUCCEEDED(target->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0,0},{ball?w*.34f:w,h}),range.Get(),&fill))){
             if(ball)target->FillEllipse(D2D1::Ellipse({w/2,h/2},w/2,h/2),fill.Get());
-            else target->FillRoundedRectangle(D2D1::RoundedRect({0,0,w,h},18,18),fill.Get());
+            else target->FillRoundedRectangle(D2D1::RoundedRect({0,0,w,h},h>70?18.f:12.f,h>70?18.f:12.f),fill.Get());
         }
     }
     void hero(float w,float h,bool hot){
@@ -129,9 +131,19 @@ struct Style {
         dot(r,r,r,RGB(98,72,240),.13f);
         target->FillEllipse(D2D1::Ellipse({r*1.11f,r*1.12f},r*.86f,r*.85f),ink(RGB(53,29,143),.38f));
         target->SetTransform(tilt);
-        target->PushAxisAlignedClip({x-r*1.06f,y,x+r*1.06f,y+r},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        orbit(1.77f,5,RGB(216,201,255),.95f);orbit(1.59f,2,RGB(122,255,238),1);
-        target->PopAxisAlignedClip();
+        // Redraw the near half in front of the planet. A rotated clip would
+        // include part of the far side because Direct2D clips to its bounds.
+        auto front=[&](float radius,float thickness,COLORREF c){
+            ComPtr<ID2D1PathGeometry> path;
+            ComPtr<ID2D1GeometrySink> sink;
+            if(FAILED(factory->CreatePathGeometry(&path))||FAILED(path->Open(&sink)))return;
+            const float a=r*radius,b=a*.223f;
+            sink->BeginFigure({x+a,y},D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddArc(D2D1::ArcSegment({x-a,y},D2D1::SizeF(a,b),0,D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL));
+            sink->EndFigure(D2D1_FIGURE_END_OPEN);
+            if(SUCCEEDED(sink->Close()))target->DrawGeometry(path.Get(),ink(c),thickness);
+        };
+        front(1.77f,5,RGB(216,201,255));front(1.59f,2,RGB(122,255,238));
         target->SetTransform(D2D1::Matrix3x2F::Identity());
         dot(x+r*1.53f,y-r*.69f,5,white);
         float top=h*.5f-50,tw=w*.55f;
@@ -150,7 +162,9 @@ struct Style {
             box(x,0,cw,h,14,edge);box(x+1,1,cw-2,h-2,13,surface);
             auto value=levels[i];
             label(names[i],Small,sub,x+16,cy-43,cw-23,21);
-            label(value<0?L"—":num(value,i==2?3:1)+L" %",Title,fg,x+16,cy-21,cw-77,38);
+            auto metric=value<0?S(L"—"):num(value,i==2?3:1)+L" %";
+            replace(metric.begin(),metric.end(),L'.',L',');
+            label(metric,Title,fg,x+16,cy-21,cw-77,38);
             label(details[i],Small,sub,x+16,cy+20,cw-24,23);
             float cx=x+cw-40;
             target->DrawEllipse(D2D1::Ellipse({cx,cy},r,r),ink(edge),4);
@@ -166,16 +180,74 @@ struct Style {
             label(i==1?L"\uE950":i?L"\uE945":L"\uE9D9",Symbol,marks[i],cx-r,cy-r,r*2,r*2,true);
         }
     }
+    void systemPanel(float w,float h,bool hot){
+        box(0,0,w,h,14,hot?accent:edge);
+        box(1,1,w-2,h-2,13,hot?hover:surface);
+        const float row=min(48.f,(h-8)/2),y=(h-2*row)/2;
+        for(int i=0;i<2;i++){
+            float cy=y+row*(i+.5f);
+            box(16,cy-15,30,30,9,active);
+            label(i?L"\uE7F4":L"\uE950",Symbol,accent,16,cy-15,30,30,true);
+            label(i?L"Видеокарта":L"Процессор",Small,sub,58,cy-14,105,28);
+            label(i?graphics:processor,Button,fg,165,cy-14,w-207,28);
+        }
+        box(58,h/2,w-99,1,0,edge);
+        label(L"\uE76C",Symbol,sub,w-35,0,27,h,true);
+    }
+    void gameRow(float w,float h,const GameRow& game,bool selected){
+        const auto file=fs::path(game.path);
+        box(0,3,w,h-6,12,selected?accent:edge);
+        box(1,4,w-2,h-8,11,selected?active:surface);
+        const auto shade=selected?accent:sub;
+        box(14,h/2-20,40,40,10,selected?surface:active);
+        label(L"\uE7FC",Mark,accent,14,h/2-20,40,40,true);
+        label(file.filename().wstring(),Button,fg,68,h/2-23,w-340,23);
+        label(file.parent_path().wstring(),Small,sub,68,h/2+1,w-340,22);
+        if(game.running){
+            dot(w-248,h/2,4,mint);
+            label(L"Запущена",Small,mint,w-237,0,86,h);
+        }
+        box(w-157,h/2-14,142,28,10,selected?surface:base);
+        label(game.excluded?L"Только вручную":L"Общий режим",Small,shade,w-157,h/2-14,142,28,true);
+    }
     void paint(UINT id,const S& title,float w,float h,bool chosen,bool hot){
         if(id==90){label(title,Title,fg,51,0,w-51,h);return;}
         if(id==91){
             label(title.substr(0,title.find(L"     /")),Title,fg,0,0,292,h);
             auto mark=warning?RGB(225,137,47):mint;
-            dot(311,h/2,4,mark);label(state,Small,warning?fg:sub,324,0,w-326,h);return;
+            float origin=state.size()<23?w-169:278;
+            if(state.size()<23)box(origin-10,h/2-15,174,30,15,surface);
+            dot(origin+6,h/2,4,mark);label(state,Small,warning?fg:sub,origin+18,0,w-origin-20,h);return;
         }
         if(id==94){hero(w,h,hot);return;}
         if(id==95){cards(w,h);return;}
-        if(id==96){label(title,Button,fg,1,0,w,h);return;}
+        if(id==96){
+            label(L"Мой компьютер",Button,fg,1,0,136,h);
+            label(advice,Small,pressure?(dark?RGB(255,184,111):RGB(155,67,0)):sub,144,0,w-150,h);
+            return;
+        }
+        if(id==97){
+            box(0,0,w,h,11,hot?active:surface);
+            label(dark?L"\uE706":L"\uE708",Symbol,hot?accent:fg,0,0,w,h,true);return;
+        }
+        if(id==98){systemPanel(w,h,hot);return;}
+        if(id==99){
+            label(expanded?L"Свернуть   ↑":L"Подробнее   →",Small,hot?fg:accent,0,0,w,h,true);
+            return;
+        }
+        if(id==122){
+            box(0,0,w,h,12,surface);
+            label(L"\uE7FC",Mark,accent,0,h/2-62,w,34,true);
+            label(title,Title,fg,18,h/2-20,w-36,36,true);
+            label(title==L"Нет совпадений"?L"Измените запрос или нажмите «Сбросить».":L"Нажмите «Добавить игру» и выберите её EXE-файл.",Normal,sub,16,h/2+24,w-32,26,true);return;
+        }
+        if(id==123){label(title,Small,sub,1,0,w,h);return;}
+        if(id==124){label(title,Small,hot?fg:accent,1,0,w,h,true);return;}
+        if(id==125){
+            box(0,0,w,h,10,surface);
+            label(L"\uE946",Symbol,accent,10,0,28,h,true);
+            label(title,Small,sub,46,0,w-57,h);return;
+        }
         if(id>=100&&id<110){
             static const wchar_t* symbols[]={L"\uE80F",L"\uE945",L"\uE9D9",L"\uE774",L"\uE9D5",L"\uE9D2",L"\uE7FC",L"\uE81C",L"\uE713",L"\uE946"};
             if(chosen||hot)box(0,0,w,h,10,chosen?active:hover);
@@ -188,7 +260,7 @@ struct Style {
         else{box(0,0,w,h,12,hot?accent:edge);box(1,1,w-2,h-2,11,hot?hover:surface);}
         label(title,w<168?Small:Button,chosen?RGB(255,255,255):fg,4,0,w-8,h,true);
     }
-    void draw(DRAWITEMSTRUCT& d,bool chosen){
+    void draw(DRAWITEMSTRUCT& d,bool chosen,const GameRow* game=nullptr){
         wchar_t title[1024]{};GetWindowTextW(d.hwndItem,title,1024);
         if(!target&&factory){
             auto props=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),float(dpi),float(dpi));
@@ -198,14 +270,18 @@ struct Style {
         if(target&&faces[Button]&&SUCCEEDED(target->BindDC(d.hDC,&d.rcItem))&&SUCCEEDED(target->CreateSolidColorBrush(color(base),&pen))){
             auto size=target->GetSize();
             target->BeginDraw();target->Clear(color(base));
-            paint(d.CtlID,title,size.width,size.height,chosen,GetPropW(d.hwndItem,L"GSOver")||(d.itemState&ODS_SELECTED));
+            if(game)gameRow(size.width,size.height,*game,(d.itemState&ODS_SELECTED)!=0);
+            else if(d.CtlID!=121){
+                paint(d.CtlID,title,size.width,size.height,chosen,GetPropW(d.hwndItem,L"GSOver")||(d.itemState&ODS_SELECTED));
+                if(d.itemState&ODS_DISABLED&&d.CtlID!=90)box(0,0,size.width,size.height,0,base,.48f);
+            }
             painted=SUCCEEDED(target->EndDraw());pen.Reset();
             if(!painted)target.Reset();
         }
         if(!painted){
             SetBkColor(d.hDC,chosen?active:base);SetTextColor(d.hDC,fg);
             ExtTextOutW(d.hDC,0,0,ETO_OPAQUE,&d.rcItem,nullptr,0,nullptr);
-            DrawTextW(d.hDC,title,-1,&d.rcItem,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            DrawTextW(d.hDC,game?game->path.c_str():title,-1,&d.rcItem,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         }
         if(d.CtlID==90&&painted)DrawIconEx(d.hDC,px(5),(d.rcItem.bottom-px(36))/2,appIcon(px(36)),px(36),px(36),0,nullptr,DI_NORMAL);
         if((d.itemState&ODS_FOCUS)&&!(d.itemState&ODS_NOFOCUSRECT))DrawFocusRect(d.hDC,&d.rcItem);

@@ -10,6 +10,7 @@ struct PerformancePanel {
     void reset(const lab::Series& series,bool confirmed,S status={}){
         data=lab::snapshot(series,confirmed);
         source=series.livePath.empty()?(series.game.empty()?L"":L"PresentMon"):L"DXGI";
+        if(series.game=="GameShift-SYNTHETIC")source=L"Учебные данные";
         message=move(status);busy=false;
     }
     S hint()const{return message.empty()?lab::guidance(data):message;}
@@ -43,8 +44,7 @@ struct PerformancePanel {
                 if(fill>0)t.box(left,y,bar*fill,5,2.5f,mark);
             }
             auto r=data.durations[i];
-            S meta=data.count[i]?source+L"    •    "+lab::fmt(r.minimum,1)+
-                 (r.minimum==r.maximum?L"":L" – "+lab::fmt(r.maximum,1))+L" с":L"Нет записей";
+            S meta=data.count[i]?source+L"    •    "+lab::durationText(r):L"Нет записей";
             t.label(meta,T::Small,t.sub,x+17,ch-30,cw-28,28);
         }
         float bottom=h-(compact?35.f:44.f);
@@ -53,7 +53,7 @@ struct PerformancePanel {
         if(state==State::empty||state==State::invalid){
             float band=tableH/3;
             const wchar_t* titles[]={L"Подготовьте сцену",L"Соберите две серии",L"Проверьте разницу"};
-            const wchar_t* hints[]={L"Запустите игру из профиля. Выберите один маршрут и прогрейте игру.",
+            const wchar_t* stepsText[]={L"Запустите игру из профиля. Выберите один маршрут и прогрейте игру.",
                 L"Чередуйте «До» и «После». Подойдут записи DXGI или файлы PresentMon.",
                 L"Сверьте FPS, просадки и длинные кадры. Сохраните результат в отчёт."};
             for(int i=0;i<3;i++){
@@ -63,7 +63,7 @@ struct PerformancePanel {
                 t.box(21,y-20,40,40,12,mark,.14f);
                 t.label(to_wstring(i+1),T::Button,mark,21,y-20,40,40,true);
                 t.label(titles[i],T::Button,t.fg,80,y-24,w-97,23);
-                t.label(hints[i],compact?T::Small:T::Normal,t.sub,80,y,w-96,24);
+                t.label(stepsText[i],compact?T::Small:T::Normal,t.sub,80,y,w-96,24);
             }
         }else{
             const float header=compact?29.f:36.f;
@@ -95,7 +95,7 @@ struct PerformancePanel {
                 auto ink=row.direction>0?t.mint:row.direction<0?warm:t.sub;
                 t.label(data.compared?lab::difference(row):L"—",T::Small,ink,w*.695f,y,w*.15f,step,true);
                 S note=!data.compared?L"—":row.direction>0?L"Лучше":row.direction<0?L"Хуже":L"Разброс";
-                if(data.compared&&!row.direction&&row.before.minimum==row.after.maximum&&row.before.maximum==row.after.minimum)note=L"Ровно";
+                if(data.compared&&lab::constantPair(row))note=L"Ровно";
                 if(data.compared)t.box(w*.855f,cy-11,w*.13f,22,9,ink,.11f);
                 t.label(note,T::Small,ink,w*.845f,y,w*.15f,step,true);
             }

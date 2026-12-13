@@ -1,6 +1,7 @@
 #pragma once
 #include "events.hpp"
 #include "gpu.hpp"
+#include "sensors.hpp"
 #include "../profiles/games.hpp"
 #include <thread>
 namespace insight {
@@ -93,6 +94,8 @@ inline optional<Review> inspect(const Settings& prefs,Progress& progress){
     }
     c.when=timeNow();
     c.game=sameGame(first,processes(&prefs),prefs);
+    if(progress.stop)return {};
+    packageTemperature(c);
     SYSTEM_POWER_STATUS power{};
     if(GetSystemPowerStatus(&power)){
         if(power.ACLineStatus==1)c.battery=false;

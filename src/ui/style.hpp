@@ -3,6 +3,7 @@
 #include <dwmapi.h>
 #include <commctrl.h>
 #include "performance.hpp"
+#include "diagnostics.hpp"
 
 inline HICON appIcon(int size){
     auto icon=LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1),IMAGE_ICON,size,size,LR_SHARED);
@@ -26,6 +27,7 @@ inline LRESULT CALLBACK trackButton(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR,D
 }
 struct Style {
     PerformancePanel performance;
+    DiagnosticsPanel diagnostics;
     HFONT font=nullptr;
     HBRUSH bg=nullptr,panel=nullptr;
     COLORREF fg{},base{},surface{},sub{},edge{},accent{},active{},hover{},mint{};
@@ -213,6 +215,7 @@ struct Style {
         label(game.excluded?L"Только вручную":L"Общий режим",Small,shade,w-157,h/2-14,142,28,true);
     }
     void paint(UINT id,const S& title,float w,float h,bool chosen,bool hot){
+        if(id==140){diagnostics.paint(*this,w,h);return;}
         if(id==130){performance.paint(*this,w,h);return;}
         if(id==90){label(title,Title,fg,51,0,w-51,h);return;}
         if(id==91){

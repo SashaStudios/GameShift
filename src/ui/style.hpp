@@ -245,7 +245,7 @@ struct Style {
         if(id==153){
             label(L"Sasha Studios",Small,sub,12,0,w-95,h);
             box(w-77,h/2-13,74,26,9,active);
-            label(L"0.8  Тест",Small,accent,w-77,h/2-13,74,26,true);return;
+            label(L"v0.8",Small,accent,w-77,h/2-13,74,26,true);return;
         }
         if(id==140){diagnostics.paint(*this,w,h);return;}
         if(id==130){performance.paint(*this,w,h);return;}
@@ -324,6 +324,11 @@ struct Style {
                 paint(d.CtlID,title,size.width,size.height,chosen,GetPropW(d.hwndItem,L"GSOver")||(d.itemState&ODS_SELECTED));
                 if(d.itemState&ODS_DISABLED&&d.CtlID!=90)box(0,0,size.width,size.height,0,base,.48f);
             }
+            if((d.itemState&ODS_FOCUS)&&!(d.itemState&ODS_NOFOCUSRECT)&&
+               !(SendMessageW(d.hwndItem,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS)){
+                target->DrawRoundedRectangle(D2D1::RoundedRect({1.5f,1.5f,size.width-1.5f,size.height-1.5f},10,10),
+                    ink(chosen?mint:accent,.9f),1.25f);
+            }
             painted=SUCCEEDED(target->EndDraw());pen.Reset();
             if(!painted)target.Reset();
         }
@@ -333,13 +338,6 @@ struct Style {
             DrawTextW(d.hDC,game?game->path.c_str():title,-1,&d.rcItem,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         }
         if(d.CtlID==90&&painted)DrawIconEx(d.hDC,px(5),(d.rcItem.bottom-px(36))/2,appIcon(px(36)),px(36),px(36),0,nullptr,DI_NORMAL);
-        if((d.itemState&ODS_FOCUS)&&!(d.itemState&ODS_NOFOCUSRECT)&&
-            (SendMessageW(d.hwndItem,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS)==0){
-            auto ring=CreatePen(PS_SOLID,px(2),chosen?mint:accent);
-            auto old=SelectObject(d.hDC,ring),brush=SelectObject(d.hDC,GetStockObject(HOLLOW_BRUSH));
-            RECT rc=d.rcItem;InflateRect(&rc,-px(2),-px(2));
-            RoundRect(d.hDC,rc.left,rc.top,rc.right,rc.bottom,px(19),px(19));
-            SelectObject(d.hDC,brush);SelectObject(d.hDC,old);DeleteObject(ring);
-        }
+        if(!painted&&(d.itemState&ODS_FOCUS))DrawFocusRect(d.hDC,&d.rcItem);
     }
 };

@@ -1,3 +1,4 @@
+#include "../src/diagnostics/scan.hpp"
 #include "../src/profiles/filter.hpp"
 #include "../src/performance/import.hpp"
 #include "../src/bios/advisor.hpp"
@@ -6,6 +7,31 @@
 #include <iostream>
 #define VERIFY(x) if(!(x)){std::cerr<<#x<<" "<<__LINE__;return 1;}
 int main(){
+    {
+        insight::Nvidia provider(false);
+        insight::Value usage,heat;
+        provider.measure(usage,heat);
+        VERIFY(!usage&&!heat)
+        provider.cards[0]=&provider;
+        provider.utilization=[](void*,insight::Nvidia::Usage* u){u->gpu=82;return 0;};
+        provider.temperature=[](void*,insight::Nvidia::Temp* t){t->value=55;return t->version==(12u|(1u<<24))?0:2;};
+        provider.measure(usage,heat);
+        VERIFY(usage==82&&heat==55)
+        provider.temperature=[](void*,insight::Nvidia::Temp*){return 3;};
+        provider.oldTemperature=[](void*,unsigned,unsigned* t){*t=63;return 0;};
+        provider.utilization=[](void*,insight::Nvidia::Usage* u){u->gpu=100;return 3;};
+        usage.reset();heat.reset();provider.measure(usage,heat);
+        VERIFY(!usage&&heat==63)
+        provider.oldTemperature=[](void*,unsigned,unsigned* t){*t=65535;return 0;};
+        heat.reset();provider.measure(usage,heat);
+        VERIFY(!usage&&!heat)
+        Settings sample;sample.games={L"C:/Игры/Тест.exe"};
+        Proc app{1,0,L"Тест.exe",sample.games[0],15,0};
+        auto changed=app;changed.stamp=16;
+        VERIFY(insight::sameGame({app},{app},sample))
+        VERIFY(!insight::sameGame({app},{changed},sample))
+        VERIFY(!insight::sameGame({app},{},sample))
+    }
     auto dir=fs::temp_directory_path()/(L"GameShift-Test-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64()));
     VERIFY(fs::create_directory(dir))
     auto first=dir/L"Первый замер.csv",second=dir/L"Второй замер.csv",badSample=dir/L"broken.csv";

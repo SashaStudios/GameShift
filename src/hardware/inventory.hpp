@@ -73,8 +73,9 @@ inline S query(IWbemServices* svc,S type,initializer_list<const wchar_t*> fields
             VARIANT v{},b{}; S value=L"н/д";
             if(SUCCEEDED(obj->Get(f,0,&v,nullptr,nullptr))&&v.vt!=VT_NULL&&v.vt!=VT_EMPTY&&SUCCEEDED(VariantChangeType(&b,&v,0,VT_BSTR))&&b.bstrVal){
                 value=b.bstrVal;
-                if(S(f)==L"Capacity")value=num(_wtoi64(value.c_str())/1073741824.,1)+L" ГиБ";
-                if(S(f)==L"SMBIOSMemoryType")value=value==L"26"?L"DDR4":value==L"34"?L"DDR5":L"SMBIOS "+value;
+                if(value.empty()||value==L"Default string"||value==L"To be filled by O.E.M.")value=L"н/д";
+                if(S(f)==L"Capacity"&&value!=L"н/д")value=num(_wtoi64(value.c_str())/1073741824.,1)+L" ГиБ";
+                if(S(f)==L"SMBIOSMemoryType"&&value!=L"н/д")value=value==L"26"?L"DDR4":value==L"34"?L"DDR5":L"SMBIOS "+value;
                 if(S(f)==L"ConfiguredClockSpeed"&&(value==L"0"||value==L"65535"))value=L"н/д";
             }
             VariantClear(&v); VariantClear(&b); s+=value+L"    ";
@@ -92,11 +93,33 @@ inline S hardware(){
         if(svc&&FAILED(CoSetProxyBlanket(svc.Get(),RPC_C_AUTHN_WINNT,RPC_C_AUTHZ_NONE,nullptr,RPC_C_AUTHN_LEVEL_CALL,RPC_C_IMP_LEVEL_IMPERSONATE,nullptr,EOAC_NONE)))svc.Reset();
     }
     auto w=svc.Get();
-    s+=L"\r\nПлата   •   производитель, модель и ревизия\r\n"+query(w,L"Win32_BaseBoard",{L"Manufacturer",L"Product",L"Version"});
-    s+=L"BIOS   •   версия и дата в формате ГГГГММДД…\r\n"+query(w,L"Win32_BIOS",{L"SMBIOSBIOSVersion",L"ReleaseDate"});
+    auto fallback=[](const S& text,initializer_list<const wchar_t*> fields)->S{
+        if(text.find(L"н/д")==S::npos&&!text.empty())return text;
+        S values;
+        bool known=false;
+        for(auto name:fields){
+            auto value=reg(HKEY_LOCAL_MACHINE,L"HARDWARE\\DESCRIPTION\\System\\BIOS",name);
+            if(value.empty()||value==L"Default string"||value==L"To be filled by O.E.M.")value=L"н/д";
+            if(value!=L"н/д")known=true;
+            values+=value+L"    ";
+        }
+        return known?text+L"Дополнительно из реестра Windows   •   "+values+L"\r\n":text;
+    };
+    s+=L"\r\nПлата   •   производитель, модель и ревизия\r\n"+
+        fallback(query(w,L"Win32_BaseBoard",{L"Manufacturer",L"Product",L"Version"}),
+                 {L"BaseBoardManufacturer",L"BaseBoardProduct",L"BaseBoardVersion"});
+    s+=L"BIOS   •   версия и дата прошивки\r\n"+
+        fallback(query(w,L"Win32_BIOS",{L"SMBIOSBIOSVersion",L"ReleaseDate"}),
+                 {L"BIOSVersion",L"BIOSReleaseDate"});
+    ULONGLONG installed=0;
+    if(GetPhysicallyInstalledSystemMemory(&installed)&&installed)
+        s+=L"\r\nУстановлено ОЗУ по SMBIOS   •   "+num(double(installed)/1048576.,1)+L" ГиБ\r\n";
+    MEMORYSTATUSEX physical{sizeof(physical)};
+    if(GlobalMemoryStatusEx(&physical)&&physical.ullTotalPhys)
+        s+=L"Доступно системе всего   •   "+num(double(physical.ullTotalPhys)/1073741824.,1)+L" ГиБ\r\n";
     s+=L"\r\nОЗУ   •   слот, марка, модель, объём, тип, настроенная скорость по SMBIOS (МТ/с)\r\n"+query(w,L"Win32_PhysicalMemory",{L"DeviceLocator",L"Manufacturer",L"PartNumber",L"Capacity",L"SMBIOSMemoryType",L"ConfiguredClockSpeed"});
     s+=L"\r\nВидео   •   адаптер и драйвер\r\n"+query(w,L"Win32_VideoController",{L"Name",L"DriverVersion"});
     s+=L"\r\nПроцессор   •   текущая и максимальная частота по WMI (МГц)\r\n"+query(w,L"Win32_Processor",{L"CurrentClockSpeed",L"MaxClockSpeed"});
-    s+=L"\r\nЧастоты WMI могут быть номинальными. Низкая частота в простое не доказывает отключение Boost.\r\nПрофили XMP и EXPO, каналы, CPPC, ReBAR, VRR, температуры и лимиты питания не подтверждены. Профили памяти выходят за базовые параметры JEDEC и могут снизить стабильность. Сверяйте совместимость с документацией платы, процессора и модулей.";
+    s+=L"\r\nЧастоты WMI могут быть номинальными. Низкая частота в простое не доказывает отключение Boost.\r\nТемпературы смотрите в сводке после проверки. Статус XMP, EXPO, каналов, CPPC, ReBAR, VRR и лимитов питания не подтверждён. Профили памяти выходят за базовые параметры JEDEC и могут снизить стабильность. Сверяйте совместимость с документацией платы, процессора и модулей.";
     return s+advisor::inspect();
 }

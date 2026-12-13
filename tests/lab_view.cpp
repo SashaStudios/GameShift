@@ -76,6 +76,30 @@ int main(){
     GdiFlush();
     REQUIRE(style.target&&save("diagnostics-test.bmp"))
     REQUIRE(GetPixel(dc,50,50)!=style.base)
+    auto& board=style.board;
+    draw.CtlID=150;
+    board.tile(L"Процессор",L"Стенд",L"\uE950");
+    board.tile(L"Видео",L"Тестовый адаптер",L"\uE7F4",1);
+    board.card(L"Первая кнопка",L"Перейти к настройкам",L"\uE713",0,108);
+    board.note(S(600,L'Я'));
+    for(int i=0;i<30;i++)board.card(L"Пример",L"Переход",L"\uE774",2,103);
+    for(auto width:{674.f,748.f,1300.f}){
+        board.arrange(style,width,320);
+        REQUIRE(board.rows[0].x+board.rows[0].width<board.rows[1].x)
+        REQUIRE(board.rows[0].y==board.rows[1].y)
+        REQUIRE(board.rows[3].height>75&&board.limit()>0)
+        for(size_t j=2;j<board.rows.size();++j){
+            REQUIRE(board.rows[j].y>=board.rows[j-1].y+board.rows[j-1].height)
+            REQUIRE(board.rows[j].width<=width)
+        }
+    }
+    style.draw(draw,false);GdiFlush();
+    REQUIRE(style.target&&GetPixel(dc,40,40)!=style.base)
+    REQUIRE(board.next(1)==2&&board.at(20,board.rows[2].y+16)==2)
+    while(board.next(1)>=0){}
+    REQUIRE(board.scroll>0&&board.scroll<=board.limit()+1)
+    board.clearPage();
+    REQUIRE(board.rows.empty()&&board.limit()==0&&board.focus==-1)
     SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);DestroyWindow(w);
     return 0;
 }

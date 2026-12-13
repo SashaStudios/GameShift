@@ -36,12 +36,33 @@ inline std::pair<Text,Text> cut(const Text& s,const Text& split){
 }
 inline Text readable(Text s){
     if(s==L"н/д")return L"Нет данных";
-    size_t pos=0;
-    while((pos=s.find(L"  ",pos))!=Text::npos){
-        auto next=s.find_first_not_of(L' ',pos);
-        s.replace(pos,next-pos,L"   ·   ");pos+=7;
+    Text out;
+    for(size_t i=0;i<s.size();){
+        if(s[i]!=L' '){out+=s[i++];continue;}
+        auto j=s.find_first_not_of(L' ',i);
+        if(j==Text::npos)break;
+        bool separator=Text(L"•·/→").find(s[j])!=Text::npos||
+            (!out.empty()&&Text(L"•·/→").find(out.back())!=Text::npos);
+        if(!out.empty())out+=(j-i==1||separator)?L" ":L"   ·   ";
+        i=j;
     }
+    return out;
+}
+inline Text decimal(Text s){
+    std::replace(s.begin(),s.end(),L'.',L',');
     return s;
+}
+inline Text clockLabel(const Text& s){
+    if(s.size()!=19||s[4]!=L'-'||s[7]!=L'-'||s[10]!=L' ')return s;
+    return s.substr(8,2)+L"."+s.substr(5,2)+L"."+s.substr(0,4)+L"   ·   "+s.substr(11);
+}
+inline Text threadLabel(const Text& s){
+    if(s==L"_Total")return L"Все потоки";
+    auto [group,id]=cut(s,L",");
+    if(group.empty()||id.empty()||group.find_first_not_of(L"0123456789")!=Text::npos)return s;
+    if(id==L"_Total")return L"Группа "+group+L"   ·   все потоки";
+    if(id.find_first_not_of(L"0123456789")!=Text::npos)return s;
+    return L"Группа "+group+L"   ·   поток "+id;
 }
 struct Model {
     std::vector<Row> rows;
@@ -62,7 +83,7 @@ struct Model {
         auto all=lines(raw);
         if(all.size()<2){note(raw);return;}
         const wchar_t* name[]={L"Память приложений",L"Службы Windows",L"Планировщик задач",L"Активность за 3 секунды"};
-        const wchar_t* tips[]={L"Сверху показаны процессы с наибольшим расходом памяти.",L"Здесь можно проверить, какие службы сейчас работают.",L"Отображаются доступные задания и их текущее состояние.",L"Доля процессорного времени, чтение и запись в МиБ/с."};
+        const wchar_t* tips[]={L"Сначала показаны самые требовательные процессы. Справа указан объём памяти.",L"Здесь можно проверить, какие службы сейчас работают.",L"Отображаются доступные задания и их текущее состояние.",L"Доля процессорного времени, чтение и запись в МиБ/с."};
         cover(name[mode],tips[mode],L"СИСТЕМА    /    ТОЛЬКО ПРОСМОТР",L"\uE9D9",1);
         for(size_t i=mode==3?2:1;i<all.size();i++){
             auto [field,rest]=cut(all[i],L"    ");
@@ -74,7 +95,7 @@ struct Model {
             }else if(mode==3){
                 auto [speed,title]=cut(rest,L"     ");
                 if(title.empty()){note(all[i]);continue;}
-                add(Entry,title,speed+L" МиБ/с",field,L"\uE9D9",2);
+                add(Entry,title,decimal(speed)+L" МиБ/с",decimal(field),L"\uE9D9",2);
             }else{
                 bool running=field==L"Работает"||field==L"Выполняется";
                 add(Entry,rest,{},readable(field),mode==1?L"\uE713":L"\uE823",running?1:4);
@@ -84,7 +105,7 @@ struct Model {
     void connectionList(const Text& raw){
         auto all=lines(raw);
         if(all.size()<4||!raw.starts_with(L"Соединения по программам")){note(raw);return;}
-        cover(L"Подключения приложений",L"TCP показывает открытые соединения. В UDP входят и неактивные точки.",cut(all[0],L"•").second,L"\uE774",2);
+        cover(L"Подключения приложений",L"TCP показывает открытые соединения. В UDP входят и неактивные точки.",clockLabel(cut(all[0],L"•").second),L"\uE774",2);
         add(Heading,L"Приложение",L"TCP и UDP   /   IPv4 и IPv6");
         for(size_t i=4;i<all.size();i++){
             auto [title,values]=cut(all[i],L"    •    ");
@@ -104,7 +125,7 @@ struct Model {
         }else if(mode==3){
             cover(L"Нагрузка по потокам",L"Для каждого логического процессора указаны группа и номер потока.",L"ЗАМЕР    /    2 СЕКУНДЫ",L"\uE9D9",1);
         }else{
-            cover(L"Результаты проверки",all[1],cut(all[0],L"•").second,L"\uE9D5",1);
+            cover(L"Результаты проверки",all[1],clockLabel(cut(cut(all[0],L"•").second,L"•").second),L"\uE9D5",1);
         }
         for(size_t i=mode?1:2;i<all.size();i++){
             auto& s=all[i];
@@ -112,7 +133,7 @@ struct Model {
                 auto [field,value]=cut(s,L"    ");
                 if(!value.empty()){
                     bool warning=mode==2&&value!=L"0"&&value!=L"н/д";
-                    if(mode==3&&field==L"_Total")field=L"Все потоки";
+                    if(mode==3){field=threadLabel(field);value=decimal(value);}
                     add(Entry,field,{},readable(value),mode==2?L"\uE81C":L"\uE950",warning?3:value==L"н/д"?4:1);
                 }else if(s.starts_with(L"Движки GPU"))add(Heading,readable(s));
                 else note(readable(s));
@@ -132,17 +153,25 @@ struct Model {
                     add(Heading,title+L"   ·   "+value);
                 }else if(title==L"ИЗМЕРЕНИЯ"||title==L"ЖУРНАЛЫ WINDOWS")add(Heading,title+L"   ·   "+value);
                 else card(title,readable(value),L"\uE946",2);
-            }else if(s.starts_with(L"Ядер "))add(Entry,readable(s),{},{},L"\uE950",0);
+            }else if(s.starts_with(L"Ядер ")){
+                auto [cores,threads]=cut(s,L"     Потоков   ");
+                tile(L"Физические ядра",cut(cores,L"   ").second,L"\uE950",0);
+                tile(L"Логические процессоры",threads,L"\uE9D9",1);
+            }
             else note(readable(s));
         }
     }
     void lab(const Text& raw){
         auto all=lines(raw);
         if(all.empty())return;
-        cover(L"Журнал замеров",all[0],L"ПРОИЗВОДИТЕЛЬНОСТЬ",L"\uE9D2",1);
+        cover(L"Журнал замеров",readable(all[0]),L"ПРОИЗВОДИТЕЛЬНОСТЬ",L"\uE9D2",1);
         for(size_t i=1;i<all.size();i++){
             auto& s=all[i];
-            if(s==L"ДО"||s==L"ПОСЛЕ"||s.starts_with(L"Медианы"))add(Heading,readable(s));
+            if(s.starts_with(L"1. ")||s.starts_with(L"2. ")||s.starts_with(L"3. ")){
+                const wchar_t* step[]={L"Подготовка",L"Запись",L"Сравнение"};
+                int n=s[0]-L'1';
+                card(step[n],s.substr(3),n==0?L"\uE7FC":n==1?L"\uE823":L"\uE9D9",n);
+            }else if(s==L"ДО"||s==L"ПОСЛЕ"||s.starts_with(L"Медианы"))add(Heading,readable(s));
             else if(s.starts_with(L"№ ")&&i+1<all.size()&&all[i+1].starts_with(L"Медиана")){
                 auto detail=readable(all[++i]);
                 card(readable(s),detail,L"\uE9D9",1);
@@ -173,15 +202,28 @@ struct Model {
         if(mode==3){connectionList(raw);return;}
         auto all=lines(raw);
         if(all.size()<2){note(raw);return;}
-        cover(mode==1?L"Задержка сети":mode==2?L"Трафик по программам":L"Скорость передачи",all[0],L"ИНТЕРНЕТ    /    ИЗМЕРЕНИЕ",L"\uE774",2);
+        if(mode==1){
+            cover(L"Задержка сети",all[0],L"ПРОВЕРКА    /    ICMP",L"\uE774",2);
+            for(size_t i=1;i<all.size();++i){
+                auto& line=all[i];
+                auto [average,peak]=cut(line,L"    Пик ");
+                if(!peak.empty()&&average.starts_with(L"Среднее время ")){
+                    tile(L"Среднее время",decimal(cut(average,L"Среднее время ").second),L"\uE823",1);
+                    tile(L"Максимум",decimal(peak),L"\uE9D9",2);
+                }else if(auto p=cut(line,L"   ");!p.second.empty())tile(p.first,decimal(p.second),L"\uE774",0);
+                else note(line);
+            }
+            return;
+        }
+        cover(mode==2?L"Трафик по программам":L"Скорость передачи",all[0],L"ИНТЕРНЕТ    /    ИЗМЕРЕНИЕ",L"\uE774",2);
         for(size_t i=1;i<all.size();i++){
             auto& s=all[i];
             if(mode==0&&i+1<all.size()&&(all[i+1].starts_with(L"Приём ")||all[i+1].starts_with(L"Скорости "))){
-                auto speeds=all[++i];
-                if(i+1<all.size()&&all[i+1].starts_with(L"Всего "))speeds+=L"\n"+all[++i];
+                auto speeds=decimal(all[++i]);
+                if(i+1<all.size()&&all[i+1].starts_with(L"Всего "))speeds+=L"\n"+decimal(all[++i]);
                 card(s,speeds,L"\uE774",1);
             }else if(mode==2&&i+1<all.size()&&s.find(L"    PID ")!=Text::npos){
-                auto v=all[++i];card(s,v,L"\uE8A5",2);
+                auto v=decimal(all[++i]);card(s,v,L"\uE8A5",2);
             }else if(s.starts_with(L"Установленные "))add(Heading,s);
             else if(auto p=cut(s,L"    × ");!p.second.empty())add(Entry,p.first,{},L"× "+p.second,L"\uE8A5",2);
             else note(readable(s));

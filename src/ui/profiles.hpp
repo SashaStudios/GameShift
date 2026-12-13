@@ -39,9 +39,9 @@ struct ProfileView {
         EnableWindow(GetDlgItem(window,203),id>=0);
         SetDlgItemTextW(window,203,id>=0&&prefs.excluded(id)?L"Снять исключение":L"Только вручную");
         SetDlgItemTextW(window,202,prefs.automatic?L"Выключить авто":L"Включить авто");
-        S message=id<0?L"Добавьте EXE самой игры. Если запускаете её через лаунчер, выберите файл игрового процесса.":prefs.games[id];
+        S message=id<0?L"Выберите файл самой игры (.exe). Если у игры есть лаунчер, укажите исполняемый файл игры.":prefs.games[id];
         if(id>=0)message+=prefs.excluded(id)?L"\r\nИсключена из автоматического режима.":prefs.automatic?
-            L"\r\nДля этой игры включён автоматический режим.":L"\r\nСейчас действует ручной режим. Можно включить автоматический для всех игр без исключений.";
+            L"\r\nДля этой игры включён автоматический режим.":L"\r\nРучной режим. При желании включите автоматический запуск для игр без исключений.";
         SetDlgItemTextW(window,92,message.c_str());
     }
     void refresh(const Settings& prefs,int preferred=-1){
@@ -66,7 +66,7 @@ struct ProfileView {
         ShowWindow(empty,count>0?SW_HIDE:SW_SHOW);
         SetWindowTextW(empty,prefs.games.empty()?L"Пока нет игр":L"Нет совпадений");
         S status=prefs.automatic?L"Автоматический режим":L"Ручной режим";
-        status+=L"    •    Игры  "+to_wstring(count)+L" из "+to_wstring(prefs.games.size());
+        status+=L"    ·    Показано  "+to_wstring(count)+L" из "+to_wstring(prefs.games.size());
         SetWindowTextW(caption,status.c_str());
         EnableWindow(reset,input[0]!=0);
         InvalidateRect(list,nullptr,TRUE);
@@ -83,11 +83,11 @@ struct ProfileView {
         int start=x+width-px(302);
         place(GetDlgItem(window,126),start-px(58),px(132),px(55),px(38),true);
         place(caption,x,px(132),width-px(364),px(38),true);
-        place(search,start,px(137),px(214),px(27),true);
+        place(search,start,px(142),px(214),px(22),true);
         SendMessageW(search,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(8),px(8)));
         place(reset,x+width-px(86),px(132),px(86),px(38),true);
         SendMessageW(list,LB_SETITEMHEIGHT,0,px(75));
-        place(list,x,px(180),width,max(px(94),height-px(284)),any);
-        place(empty,x,px(180),width,max(px(94),height-px(284)),!any);
+        place(list,x,px(180),width,max(px(94),height-px(292)),any);
+        place(empty,x,px(180),width,max(px(94),height-px(292)),!any);
     }
 };

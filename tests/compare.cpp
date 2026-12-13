@@ -6,6 +6,8 @@ int main(){
     using State=Series::State;
     Series s;
     CHECK(s.state()==State::empty&&!snapshot(s,true).compared)
+    CHECK(durationText({60.38,60.4,60.41})==L"60,4 с")
+    CHECK(durationText({60.,60.4,60.5})==L"60,0 – 60,5 с")
     auto a=Sample{100,10,12,16,80,65,60,0};
     auto b=Sample{120,8,10,18,70,50,60,2};
     for(int i=0;i<3;i++){
@@ -21,6 +23,7 @@ int main(){
     CHECK(guidance(v).find(L"просадки")!=wstring::npos)
     auto html=htmlReport(s,true);
     CHECK(html.find("Private")==string::npos&&html.find("20,000 %")!=string::npos&&html.find("из нуля")!=string::npos)
+    CHECK(html.find("Проверьте просадки")!=string::npos&&html.find("Учебные данные")==string::npos)
     CHECK(s.addLive(1,L"C:/Private/Game.exe",a)&&s.state()==State::unequal)
     CHECK(htmlReport(s,true).empty()&&!s.removeRun(1,5)&&s.removeRun(1,3))
     s.runs[1][0].seconds=63;
@@ -30,7 +33,9 @@ int main(){
     s.runs[1]=s.runs[0];
     v=snapshot(s,true);
     CHECK(v.rows[6].percent==0&&v.rows[0].direction==0)
+    CHECK(constantPair(v.rows[0])&&htmlReport(s,true).find("Ровно")!=string::npos)
     s.runs[1][0].fps=110;
+    CHECK(!constantPair(snapshot(s,true).rows[0])&&htmlReport(s,true).find("Разброс")!=string::npos)
     CHECK(snapshot(s,true).rows[0].direction==0)
     s.runs[1][2].fps=NAN;
     CHECK(s.state()==State::invalid&&!snapshot(s,true).compared)

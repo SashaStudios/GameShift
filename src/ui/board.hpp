@@ -52,6 +52,13 @@ struct Board : sheet::Model {
         if(width==w&&viewport==h)return;
         viewport=h;width=w;
         const float gap=h<235?7.f:10.f;
+        const bool menu=rows.size()>=4&&rows.size()<=5&&rows[0].kind==Cover&&
+            all_of(rows.begin()+1,rows.end(),[](auto& row){return row.kind==Card;});
+        const bool dashboard=rows.size()>=4&&rows[0].kind==Tile;
+        const float cover=clamp(h*(menu&&rows.size()==5?.225f:.255f),99.f,150.f);
+        float cardH=clamp(h*.186f,69.f,108.f);
+        if(menu)cardH=clamp(floor((h-cover)/float(rows.size()-1)-gap),69.f,129.f);
+        if(dashboard)cardH=clamp(floor((h-2*gap)/3),67.f,128.f);
         auto pack=[&](float space){
             float cursor=0;
             for(size_t i=0;i<rows.size();++i){
@@ -61,7 +68,7 @@ struct Board : sheet::Model {
                     bool pair=i+1<rows.size()&&rows[i+1].kind==Tile;
                     auto place=[&](Row& cell,float x){
                         cell.width=pair?(space-gap)/2:space;cell.x=x;cell.y=cursor;
-                        cell.height=max(h<225?62.f:77.f,40+textHeight(t,cell.body,T::Button,cell.width-78));
+                        cell.height=max(h<225?62.f:dashboard?cardH:77.f,40+textHeight(t,cell.body,T::Button,cell.width-78));
                     };
                     place(r,0);
                     if(pair){
@@ -70,7 +77,7 @@ struct Board : sheet::Model {
                     }
                 }else if(r.kind==Cover){
                     r.first=textHeight(t,r.title,T::Title,space-187);
-                    r.height=max(clamp(h*.255f,99.f,150.f),r.first+textHeight(t,r.body,T::Normal,space-187)+54);
+                    r.height=max(cover,r.first+textHeight(t,r.body,T::Normal,space-187)+54);
                 }else if(r.kind==Heading){
                     r.height=max(29.f,textHeight(t,r.title,T::Button,space-(r.body.empty()?12:250))+6);
                 }else if(r.kind==Note){
@@ -82,7 +89,7 @@ struct Board : sheet::Model {
                 }else{
                     float available=space-(r.command?108:84);
                     r.first=textHeight(t,r.title,T::Button,available);
-                    r.height=max(clamp(h*.186f,69.f,108.f),r.first+textHeight(t,r.body,T::Normal,available)+27);
+                    r.height=max(cardH,r.first+textHeight(t,r.body,T::Normal,available)+23);
                 }
                 cursor+=r.height+(r.kind==Entry?5.f:gap);
             }

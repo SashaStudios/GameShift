@@ -39,10 +39,28 @@ public static class GameShiftNavigation {
     public static void Dashboard(IntPtr h) {
         if (!IsWindowVisible(GetDlgItem(h,94)) || !IsWindowVisible(GetDlgItem(h,95)) || Read(GetDlgItem(h,94)).Length==0)
             throw new Exception("Dashboard");
+        Command(h,98);
+        if(!IsWindowVisible(GetDlgItem(h,92)) || IsWindowVisible(GetDlgItem(h,98)))throw new Exception("Expand");
+        Command(h,99);
+        if(IsWindowVisible(GetDlgItem(h,92)) || !IsWindowVisible(GetDlgItem(h,98)))throw new Exception("Collapse");
         Command(h,94);
         if(!Read(GetDlgItem(h,91)).StartsWith(Read(GetDlgItem(h,106))) || IsWindowVisible(GetDlgItem(h,95)))
             throw new Exception("Profiles");
         Verify(h,0,3);
+    }
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")] static extern IntPtr SetText(IntPtr h, uint msg, IntPtr w, string text, uint flags, uint ms, out IntPtr result);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+    public static void Search(IntPtr h,string filter,int count,string path) {
+        IntPtr result;
+        if (SetText(GetDlgItem(h,120),12,IntPtr.Zero,filter,2,4000,out result)==IntPtr.Zero)throw new Exception("Search");
+        var list=GetDlgItem(h,121);
+        if (SendMessageTimeoutW(list,0x018B,IntPtr.Zero,IntPtr.Zero,2,4000,out result)==IntPtr.Zero || result.ToInt32()!=count)
+            throw new Exception("Results "+filter+" "+result);
+        if (IsWindowVisible(list)!=(count>0) || IsWindowVisible(GetDlgItem(h,122))!=(count==0))
+            throw new Exception("Empty state");
+        if (IsWindowEnabled(GetDlgItem(h,201))!=(count>0) || IsWindowEnabled(GetDlgItem(h,203))!=(count>0))
+            throw new Exception("Profile actions");
+        if (count>0 && !Read(GetDlgItem(h,92)).StartsWith(path)) throw new Exception("Wrong profile");
     }
     static string Read(IntPtr h) {
         var text=new StringBuilder(256);
@@ -87,9 +105,12 @@ public static class GameShiftNavigation {
                 } finally { $bitmap.Dispose() }
             }
             [GameShiftNavigation]::Dashboard($hwnd)
+            [GameShiftNavigation]::Verify($hwnd,6,4)
+            [GameShiftNavigation]::Search($hwnd,'',0,'')
+            [GameShiftNavigation]::Verify($hwnd,0,3)
+            Start-Sleep -Milliseconds 2200
             Save-GameShiftWindow 'GameShift-Dark.png' 1120 740
-            [GameShiftNavigation]::Verify($hwnd,8,3)
-            [GameShiftNavigation]::Command($hwnd,200)
+            [GameShiftNavigation]::Command($hwnd,97)
             [GameShiftNavigation]::Verify($hwnd,0,3)
             Save-GameShiftWindow 'GameShift-Light.png' 970 590
             [GameShiftNavigation]::Verify($hwnd,8,3)
@@ -213,5 +234,37 @@ if ($stress) {
         if (!$again.Responding -or !$again.CloseMainWindow() -or !$again.WaitForExit(15000) -or $again.ExitCode -ne 0) {throw "Не прошёл повторный запуск $cycle"}
     }
     $report.Stress['SuccessfulStarts']=5
+    # A fresh hosted runner has no user profiles. Never replace an existing game list.
+    if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:GITHUB_ACTIONS -eq 'true') {
+        $settings=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Sasha Studios\GameShift\settings.json'
+        $original=[IO.File]::ReadAllText($settings)
+        if ($original -cne '{"dark":1,"auto":0,"games":[]}') {throw 'Ожидались чистые настройки стенда'}
+        $demo=@('C:\Тестовые игры\Аркада\Orbit.exe','D:\Тестовые игры\Гонки\Sprint.exe','D:\Тестовые игры\Космос\Orbit.exe','C:\Тестовые игры\Стратегии\Citadel.exe')
+        $encoded=foreach ($item in $demo) {
+            '"'+(($item.ToCharArray() | ForEach-Object { '\u{0:x4}' -f [int]$_ }) -join '')+'"'
+        }
+        $fixture='{"dark":1,"auto":0,"manual":4,"games":['+($encoded -join ',')+']}'
+        $trial=$null
+        try {
+            [IO.File]::WriteAllText($settings,$fixture)
+            $trial=Start-Process -FilePath $path -PassThru
+            if (!$trial.WaitForInputIdle(15000)) {throw 'Проверка профилей зависла'}
+            $trial.Refresh()
+            $hwnd=$trial.MainWindowHandle
+            [GameShiftNavigation]::Verify($hwnd,6,4)
+            [GameShiftNavigation]::Search($hwnd,'ORBIT',2,$demo[0])
+            [GameShiftNavigation]::Search($hwnd,'кОсМос',1,$demo[2])
+            [GameShiftNavigation]::Search($hwnd,'nothing',0,'')
+            [GameShiftNavigation]::Command($hwnd,124)
+            [GameShiftNavigation]::Search($hwnd,'',4,$demo[0])
+            Save-GameShiftWindow 'GameShift-Profiles.png' 1120 740
+            if (!$trial.CloseMainWindow() -or !$trial.WaitForExit(15000) -or $trial.ExitCode -ne 0) {throw 'Не удалось закрыть окно профилей'}
+            if ([IO.File]::ReadAllText($settings) -cne $fixture) {throw 'Поиск изменил настройки'}
+            $report.Stress['ProfilesChecked']=$true
+        } finally {
+            if ($trial -and !$trial.HasExited) {[void]$trial.CloseMainWindow(); [void]$trial.WaitForExit(5000)}
+            if ([IO.File]::ReadAllText($settings) -ceq $fixture) {[IO.File]::WriteAllText($settings,$original)}
+        }
+    }
 }
 $report | ConvertTo-Json -Depth 4

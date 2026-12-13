@@ -84,6 +84,7 @@ struct DiagnosticsPanel {
             S value=valid?insight::number(m->mean)+L" %":L"—";
             t.label(value,compact?T::Title:T::Big,valid?c:t.sub,x+14,by+31,cw-20,compact?33.f:40.f);
             S legend=valid?(m->enough()?L"Пик  "+insight::number(m->maximum)+L"%":S(L"Мало проб")):ready?L"Нет данных":busy?L"Замер…":L"Среднее";
+            if(i==0&&ready&&last->cpuTemp!=L"Нет данных")legend=last->cpuTemp;
             t.label(legend,T::Small,t.sub,x+cw-95,by+35,90,compact?28.f:36.f,true);
             float bottom=by+card-14,span=card-(compact?82.f:91.f);
             for(int j=0;j<3;j++)line(x+15,bottom-span*j/2,x+cw-15,bottom-span*j/2,t.edge,1,.73f);

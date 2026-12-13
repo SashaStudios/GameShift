@@ -8,7 +8,7 @@
 #include "../services/tasks.hpp"
 #include "../hardware/inventory.hpp"
 #include "../network/monitor.hpp"
-#include "../diagnostics/events.hpp"
+#include "../diagnostics/scan.hpp"
 #include "../performance/frames.hpp"
 #include "../performance/load.hpp"
 #include "../feedback/report.hpp"
@@ -21,7 +21,7 @@ vector<vector<S>> actions={
     {L"Безопасный",L"Фоновая задача",L"Восстановить"},
     {L"По памяти",L"Службы",L"Задачи",L"Нагрузка • 3 с"},
     {L"Измерить трафик",L"Проверить IPv4",L"По программам",L"Соединения"},
-    {L"Оборудование",L"События Windows",L"Нагрузка по ядрам"},
+    {L"Начать проверку",L"Оборудование",L"События Windows",L"Нагрузка по ядрам"},
     {L"До • CSV",L"После • CSV",L"Сравнить",L"Сбросить",L"FPS • 60 с",L"Экспорт CSV"},
     {L"Добавить игру",L"Удалить профиль",L"Включить авто",L"Только вручную"},
     {L"Обновить",L"Восстановить"},
@@ -36,7 +36,7 @@ const wchar_t* hints[]={
     L"Для сравнения запишите по три замера в одной и той же сцене игры.",
     L"",L"Здесь можно проверить, вернулся ли исходный приоритет после игры.",
     L"Настройки сохраняются на этом компьютере.",
-    L"GameShift  0.6 preview     •     Sasha Studios"
+    L"GameShift  0.7 preview     •     Sasha Studios"
 };
 constexpr UINT trayEvent=WM_APP+10;
 HWND win,body,field,statusBar;
@@ -51,6 +51,9 @@ int page=0,jobPage=-1;
 S games,video,loadText,summary,notice,plan=L"Безопасный режим\r\n\r\nЕдинственное изменение — снизить приоритет GameShift с обычного до уровня ниже обычного. Интерфейс может отвечать медленнее. После выхода из последней игры приоритет восстановится.\r\n\r\nЭтот план не меняет другие программы, службы или сетевые настройки.";
 Load meter;
 lab::Series series;
+insight::Progress checkProgress;
+optional<insight::Review> pendingReview;
+bool checking=false;
 future<S> job;
 array<S,10> results;
 bool tracing=false;
@@ -90,7 +93,7 @@ void refresh(){
         theme.details={L"Общая нагрузка",meter.used,L"Память  •  "+meter.working};
         for(auto& text:theme.details)replace(text.begin(),text.end(),L'.',L',');
         theme.pressure=meter.ram>=90||!notice.empty();
-        theme.advice=!notice.empty()?notice:meter.ram>=90?L"Мало памяти. Проверьте фоновые приложения.":summary.empty()?L"":L"Результаты проверки доступны в разделе «Диагностика».";
+        theme.advice=!notice.empty()?notice:meter.ram>=90?L"Мало памяти. Проверьте фоновые приложения.":theme.diagnostics.last?theme.diagnostics.last->title:summary.empty()?L"":L"Результаты проверки в разделе «Диагностика»";
         updateText(96,L"Мой компьютер   "+theme.advice);
         updateText(94,theme.mode+L"   "+theme.profile+L"   "+theme.tip);
         SetDlgItemTextW(win,95,loadText.c_str());
@@ -226,6 +229,8 @@ void layout(){
     place(97,left+width-px(40),px(20),px(40),px(40));
     updateText(97,settings.dark?L"Светлая тема":L"Тёмная тема");
     actions[0][0]=settings.games.empty()?L"Добавить игру":L"Оптимизировать";
+    auto& diag=theme.diagnostics;
+    actions[4][0]=diag.busy?(diag.stopping?L"Останавливаем…":L"Остановить"):diag.last?L"Проверить снова":L"Начать проверку";
     int n=int(actions[page].size());
     int cols=n;
     int top=px(78),banner=clamp(height/4,px(116),px(196));
@@ -277,15 +282,30 @@ void layout(){
         ShowWindow(body,view.details?SW_SHOW:SW_HIDE);
     }
     for(int id:{130,131,132,133})ShowWindow(GetDlgItem(win,id),labPage&&(id!=130||!view.details)?SW_SHOW:SW_HIDE);
+    if(page==4){
+        int footer=height-px(60);
+        place(140,left,y,width,footer-y-px(4));
+        const int pitch=width+px(10);
+        for(int i=0;i<3;i++)place(141+i,left+i*pitch/3,footer,(i+1)*pitch/3-i*pitch/3-px(10),px(40));
+        updateText(140,diag.heading()+L"   "+diag.hint());
+        updateText(141,diag.textMode()?L"К сводке":L"Все выводы");
+        updateText(142,diag.details?L"Сохранить TXT":L"Отчёт TXT");
+        EnableWindow(GetDlgItem(win,141),!diag.busy&&(diag.raw||diag.last.has_value()));
+        EnableWindow(GetDlgItem(win,142),!diag.busy&&diag.last.has_value()&&!diag.raw);
+        EnableWindow(GetDlgItem(win,200),!diag.stopping);
+        for(int id=201;id<=203;id++)EnableWindow(GetDlgItem(win,id),!diag.busy);
+        ShowWindow(body,diag.textMode()?SW_SHOW:SW_HIDE);
+    }
+    for(int id:{140,141,142,143})ShowWindow(GetDlgItem(win,id),page==4&&(id!=140||!diag.textMode())?SW_SHOW:SW_HIDE);
     if(page==6){
         y=height-px(92);
         libraryView.selection(settings);
-    }else if(page&&!labPage){
+    }else if(page&&page!=4&&!labPage){
         place(125,left,y,width,px(41));updateText(125,hints[page]);
         y+=px(page==3?99:53);
     }
-    ShowWindow(GetDlgItem(win,125),page&&page!=6&&!labPage?SW_SHOW:SW_HIDE);
-    const int bottom=height-px(labPage?70:20);
+    ShowWindow(GetDlgItem(win,125),page&&page!=6&&page!=4&&!labPage?SW_SHOW:SW_HIDE);
+    const int bottom=height-px((labPage||page==4)?70:20);
     place(92,left,y,width,bottom-y);
     RECT textBox{px(16),px(10),width-px(16)-GetSystemMetricsForDpi(SM_CXVSCROLL,theme.dpi),bottom-y-px(8)};
     SendMessageW(body,EM_SETRECTNP,0,LPARAM(&textBox));
@@ -313,6 +333,10 @@ void selectPage(int i){
 
     page=i;if(!i)show(L"");layout();refresh();
     if(!IsWindowVisible(GetFocus())&&IsWindowVisible(win))SetFocus(GetDlgItem(win,100+page));
+    if(page==4&&!theme.diagnostics.raw){
+        const auto& diag=theme.diagnostics;
+        show(diag.last?diag.last->details:diag.hint());return;
+    }
     if(!results[page].empty()){show(results[page]);return;}
     switch(page){
     case 1:show(taskDetails());break;
@@ -415,7 +439,64 @@ S resourceCheck(){
         L"%\r\nСумма рабочих наборов на конец замера   "+num(ram/1048576.,1)+
         L" МиБ\r\n\r\nОбщие страницы памяти могут учитываться несколько раз. Короткий замер включает работу самой проверки. Для проверки в трее нужен длительный тест.";
 }
+void startInspection(){
+    if(job.valid()){info(L"Дождитесь окончания текущей проверки.");return;}
+    auto& diag=theme.diagnostics;
+    diag.raw=false;diag.details=false;diag.message.clear();diag.completed=0;
+    diag.busy=true;diag.stopping=false;
+    checkProgress.start();pendingReview.reset();
+    jobPage=4;checking=true;
+    show(diag.hint());layout();
+    SetTimer(win,7,250,nullptr);
+    try{
+        job=async(launch::async,[prefs=settings]()->S{
+            pendingReview=insight::inspect(prefs,checkProgress);
+            return {};
+        });
+    }catch(...){
+        KillTimer(win,7);checking=false;jobPage=-1;diag.busy=false;
+        diag.message=L"Не удалось начать проверку. Повторите попытку.";layout();
+    }
+}
+void finishInspection(){
+    KillTimer(win,7);
+    auto& diag=theme.diagnostics;
+    if(pendingReview&&!checkProgress.stop){
+        diag.last=move(pendingReview);
+        diag.message.clear();
+        summary=diag.last->title+L"\r\n"+diag.last->step+L"\r\n"+diag.last->when;
+    }else{
+        diag.message=checkProgress.stop?L"Проверка отменена.":L"Проверку завершить не удалось.";
+        if(diag.last)diag.message+=L" Показаны данные предыдущей проверки.";
+    }
+    pendingReview.reset();
+    diag.busy=false;diag.stopping=false;checking=false;
+    if(page==4){layout();show(diag.last?diag.last->details:diag.hint());}
+    if(page==0)refresh();
+}
+void diagnosisAction(int id){
+    auto& diag=theme.diagnostics;
+    if(id==143){selectPage(5);return;}
+    if(diag.busy)return;
+    if(id==141){
+        if(diag.textMode()){diag.raw=false;diag.details=false;}
+        else if(diag.last)diag.details=true;
+    }else if(id==142&&diag.last&&!diag.raw){
+        if(!diag.details)diag.details=true;
+        else{
+            if(ask(L"Сохранить показанный текст в папке GameShift? Данные останутся на этом компьютере.")){
+                if(!exportReport(diag.last->details))info(L"Не удалось сохранить отчёт.");
+                else if(ask(L"Отчёт сохранён. Открыть папку?"))ShellExecuteW(win,L"open",home().c_str(),nullptr,nullptr,SW_SHOW);
+            }
+            return;
+        }
+    }
+    layout();show(diag.last?diag.last->details:diag.hint());
+}
 void action(int i){
+    if(page==4&&checking&&i==0){
+        checkProgress.stop=true;theme.diagnostics.stopping=true;layout();return;
+    }
     if(tracing&&page==jobPage&&((page==5&&i==4)||(page==3&&i==2))){
         trace::cancel=true;if(page==5)labBusy(L"Останавливаю замер…");else displayResult(L"Останавливаю замер…");return;
     }
@@ -445,7 +526,7 @@ void action(int i){
         if(page==1&&i==1)chooseTask();
         else if(page==7&&i==0)selectPage(7);
         else if(i==0)start();
-        else if(page==0&&i==1){selectPage(4);schedule(hardware);}
+        else if(page==0&&i==1){selectPage(4);startInspection();}
         else {stop();if(page==7)selectPage(7);}
     }else if(page==2&&i==3)schedule([prefs=settings]{return activityReport(prefs);});
     else if(page==2)schedule(i==0?background:i==1?services:taskList);
@@ -456,7 +537,14 @@ void action(int i){
             wchar_t address[64]{};GetWindowTextW(field,address,64);
             jobPage=page;displayResult(L"Ожидание ответов ICMP…");job=async(launch::async,ping,S(address));
         }
-    }else if(page==4)schedule(i==0?hardware:i==1?doctor:counters);
+    }else if(page==4){
+        if(!i)startInspection();
+        else{
+            auto& diag=theme.diagnostics;
+            diag.raw=true;diag.details=false;
+            layout();schedule(i==1?hardware:i==2?doctor:counters);
+        }
+    }
     else if(page==5){
         if(i==5){saveResults(false);return;}
         if(i<2){
@@ -516,7 +604,7 @@ void action(int i){
             if(ask(text+L"\r\n\r\nСохранить этот отчёт в папке GameShift?"))info(exportReport(text)?L"Отчёт сохранён. Папка доступна в настройках.":L"Ошибка записи отчёта.");
         }else{
             S url=L"https://github.com/SashaStudios/GameShift";
-            const wchar_t* suffix[]={L"",L"/issues/new?title=Bug%200.6",L"/issues/new?title=Idea%200.6",L"/releases"};
+            const wchar_t* suffix[]={L"",L"/issues/new?title=Bug%200.7",L"/issues/new?title=Idea%200.7",L"/releases"};
             ShellExecuteW(win,L"open",(url+suffix[i]).c_str(),nullptr,nullptr,SW_SHOW);
         }
     }
@@ -553,6 +641,10 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         child(131,L"BUTTON",L"Все замеры",BS_OWNERDRAW|WS_TABSTOP);
         child(132,L"BUTTON",L"Убрать замер",BS_OWNERDRAW|WS_TABSTOP);
         child(133,L"BUTTON",L"Отчёт HTML",BS_OWNERDRAW|WS_TABSTOP);
+        child(140,L"STATIC",L"",SS_OWNERDRAW);
+        child(141,L"BUTTON",L"Все выводы",BS_OWNERDRAW|WS_TABSTOP);
+        child(142,L"BUTTON",L"Отчёт TXT",BS_OWNERDRAW|WS_TABSTOP);
+        child(143,L"BUTTON",L"К замерам FPS",BS_OWNERDRAW|WS_TABSTOP);
         libraryView.init(h);
         child(94,L"BUTTON",L"Игровые профили",BS_OWNERDRAW|WS_TABSTOP);
         child(95,L"STATIC",L"",SS_OWNERDRAW);
@@ -574,13 +666,27 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         loadText=meter.sample();scan();selectPage(0);SetTimer(h,1,2000,nullptr);return 0;
     }
     case WM_TIMER:
+        if(wp==7){
+            if(!checking)return 0;
+            auto& diag=theme.diagnostics;
+            auto count=checkProgress.samples.load();
+            if(diag.completed!=count){
+                diag.completed=count;
+                if(page==4&&IsWindowVisible(win)&&!IsIconic(win)){
+                    updateText(140,diag.heading()+L"   "+diag.hint());
+                    InvalidateRect(GetDlgItem(win,140),nullptr,FALSE);
+                }
+            }
+            if(!job.valid()||job.wait_for(chrono::seconds(0))!=future_status::ready)return 0;
+        }
         if(job.valid()&&job.wait_for(chrono::seconds(0))==future_status::ready){
             S s;
             try{s=job.get();}catch(...){s=L"Проверка завершилась с ошибкой. Повторите замер.";}
             if(tracing){
                 actions[3][2]=L"По программам";actions[5][4]=L"FPS • 60 с";
             }
-            if(jobPage==5){
+            if(checking)finishInspection();
+            else if(jobPage==5){
                 bool accepted=false;
                 if(imported){series=move(*imported);imported.reset();accepted=true;}
                 if(tracing&&recording.sample){
@@ -597,8 +703,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
                 }
             }else{
                 results[jobPage]=s;
-                if(jobPage==4)summary=s.substr(0,2000);
-                if(jobPage==page)show(s);
+                if(jobPage==4&&!theme.diagnostics.last)summary=s.substr(0,2000);
+                if(jobPage==page&&(page!=4||theme.diagnostics.raw))show(s);
                 if(tracing)layout();
             }
             tracing=false;
@@ -620,6 +726,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             int id=LOWORD(wp);
             if(id==94&&page==0){selectPage(6);SetFocus(GetDlgItem(win,200));}
             if(id==97)swapTheme();
+            if(page==4&&id>=141&&id<=143)diagnosisAction(id);
             if(page==5&&id==131){theme.performance.details=!theme.performance.details;layout();}
             if(page==5&&id==132&&!theme.performance.busy)removeSample();
             if(page==5&&id==133&&!theme.performance.busy)saveResults(true);
@@ -652,7 +759,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case trayEvent:
         if(lp==WM_LBUTTONUP||lp==WM_RBUTTONUP){ShowWindow(h,SW_RESTORE);SetForegroundWindow(h);}
         return 0;
-    case WM_CLOSE:trace::cancel=true;if(task.active()&&!task.stop())info(task.status());if(!session.restore())info(L"Откат не подтверждён. Приоритет GameShift прекратит действовать после завершения процесса. При следующем запуске проверьте историю.");DestroyWindow(h);return 0;
+    case WM_CLOSE:checkProgress.stop=true;trace::cancel=true;if(task.active()&&!task.stop())info(task.status());if(!session.restore())info(L"Откат не подтверждён. Приоритет GameShift прекратит действовать после завершения процесса. При следующем запуске проверьте историю.");DestroyWindow(h);return 0;
     case WM_DESTROY:Shell_NotifyIconW(NIM_DELETE,&tray);PostQuitMessage(0);return 0;
     }
     return DefWindowProcW(h,msg,wp,lp);
@@ -674,7 +781,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hIcon=appIcon(32);
     if(!RegisterClassW(&c))return 2;
     int d=GetDpiForSystem();
-    auto h=CreateWindowW(c.lpszClassName,L"GameShift   •   Sasha Studios   /   0.6 preview",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT, min(MulDiv(1120,d,96),GetSystemMetrics(SM_CXSCREEN)),min(MulDiv(740,d,96),GetSystemMetrics(SM_CYSCREEN)),nullptr,nullptr,instance,nullptr);
+    auto h=CreateWindowW(c.lpszClassName,L"GameShift   •   Sasha Studios   /   0.7 preview",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT, min(MulDiv(1120,d,96),GetSystemMetrics(SM_CXSCREEN)),min(MulDiv(740,d,96),GetSystemMetrics(SM_CYSCREEN)),nullptr,nullptr,instance,nullptr);
     if(!h)return 3;
     ShowWindow(h,SW_SHOW);refresh();
     MSG m{};

@@ -74,6 +74,14 @@ public static class GameShiftNavigation {
         WaitDiagnostic(h);
         if(Read(GetDlgItem(h,92))!=previous || !Read(GetDlgItem(h,140)).Contains("отменена"))
             throw new Exception("Previous result lost");
+        Command(h,201);
+        for(int i=0;i<240 && Read(GetDlgItem(h,92)).Contains("Идёт проверка");i++)System.Threading.Thread.Sleep(250);
+        if(!IsWindowVisible(GetDlgItem(h,92)) || IsWindowEnabled(GetDlgItem(h,142)) ||
+            Read(GetDlgItem(h,92)).Contains("Идёт проверка") || Read(GetDlgItem(h,92)).Contains("Не удалось"))
+            throw new Exception("Hardware inventory");
+        Command(h,141);
+        if(Read(GetDlgItem(h,92))!=previous || !IsWindowVisible(GetDlgItem(h,140)))
+            throw new Exception("Diagnostic state after inventory");
         Command(h,143);
         if(!IsWindowVisible(GetDlgItem(h,130)))throw new Exception("Performance link");
     }

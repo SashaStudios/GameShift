@@ -15,6 +15,17 @@ int main(){
     Value v;
     thermal(v,0);thermal(v,6553.5);thermal(v,NAN);CHECK(!v);
     thermal(v,42.5);thermal(v,39);CHECK(v==42.5);
+    CHECK(isPackage(L"/intelcpu/0/temperature/1",L"CPU Package"));
+    CHECK(isPackage(L"/amdcpu/0/temperature/2",L"Core (Tctl/Tdie)"));
+    CHECK(!isPackage(L"/amdcpu/0/temperature/2",L"Core (Tctl)"));
+    CHECK(!isPackage(L"/amdcpu/0/temperature/2/junk",L"CPU Package"));
+    CHECK(!isPackage(L"/amdcpu//temperature/1",L"CPU Package"));
+    CHECK(!isPackage(L"/intelcpu/0/power/1",L"CPU Package"));
+    CHECK(!isPackage(L"/motherboard/0/temperature/1",L"CPU Package"));
+    c.package=65;c.monitor=true;
+    CHECK(review(c).cpuTemp==L"65 °C"&&review(c).details.find(L"Libre Hardware Monitor")!=Text::npos);
+    CHECK(review(c).details.find(L"\\r")==Text::npos);
+    c.package=0;CHECK(review(c).cpuTemp==L"Нет данных");
     c.logs.fill(0);c.cpu.fill(38);c.thread.fill(65);c.memory.fill(66);c.engine.fill(9);c.nvidia.fill(88);
     c.temperature.fill(52);c.nvTemp.fill(72);
     c.hz=59;c.maximum=60;c.battery=false;

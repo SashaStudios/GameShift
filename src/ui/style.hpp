@@ -2,6 +2,7 @@
 #include "../core/windows.hpp"
 #include <dwmapi.h>
 #include <commctrl.h>
+#include "performance.hpp"
 
 inline HICON appIcon(int size){
     auto icon=LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1),IMAGE_ICON,size,size,LR_SHARED);
@@ -24,6 +25,7 @@ inline LRESULT CALLBACK trackButton(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR,D
     return DefSubclassProc(h,msg,w,l);
 }
 struct Style {
+    PerformancePanel performance;
     HFONT font=nullptr;
     HBRUSH bg=nullptr,panel=nullptr;
     COLORREF fg{},base{},surface{},sub{},edge{},accent{},active{},hover{},mint{};
@@ -211,6 +213,7 @@ struct Style {
         label(game.excluded?L"Только вручную":L"Общий режим",Small,shade,w-157,h/2-14,142,28,true);
     }
     void paint(UINT id,const S& title,float w,float h,bool chosen,bool hot){
+        if(id==130){performance.paint(*this,w,h);return;}
         if(id==90){label(title,Title,fg,51,0,w-51,h);return;}
         if(id==91){
             label(title.substr(0,title.find(L"     /")),Title,fg,0,0,292,h);
@@ -241,6 +244,7 @@ struct Style {
             label(title,Title,fg,18,h/2-20,w-36,36,true);
             label(title==L"Нет совпадений"?L"Измените запрос или нажмите «Сбросить».":L"Нажмите «Добавить игру» и выберите её EXE-файл.",Normal,sub,16,h/2+24,w-32,26,true);return;
         }
+        if(id==126){label(L"Поиск",Small,sub,0,0,w,h,true);return;}
         if(id==123){label(title,Small,sub,1,0,w,h);return;}
         if(id==124){label(title,Small,hot?fg:accent,1,0,w,h,true);return;}
         if(id==125){

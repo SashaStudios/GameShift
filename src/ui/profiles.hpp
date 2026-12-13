@@ -80,9 +80,10 @@ struct ProfileView {
             ShowWindow(control,visible&&show?SW_SHOW:SW_HIDE);
         };
         bool any=SendMessageW(list,LB_GETCOUNT,0,0)>0;
-        int start=x+width-px(337);
-        place(caption,x,px(132),width-px(345),px(38),true);
-        place(search,start,px(137),px(247),px(27),true);
+        int start=x+width-px(302);
+        place(GetDlgItem(window,126),start-px(58),px(132),px(55),px(38),true);
+        place(caption,x,px(132),width-px(364),px(38),true);
+        place(search,start,px(137),px(214),px(27),true);
         SendMessageW(search,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(8),px(8)));
         place(reset,x+width-px(86),px(132),px(86),px(38),true);
         SendMessageW(list,LB_SETITEMHEIGHT,0,px(75));

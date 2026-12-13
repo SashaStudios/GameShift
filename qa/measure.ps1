@@ -36,6 +36,16 @@ public static class GameShiftNavigation {
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int height,bool repaint);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out Rect rect);
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left,top,right,bottom; }
+    public static void Lab(IntPtr h) {
+        Verify(h,5,6);
+        if(!IsWindowVisible(GetDlgItem(h,130)) || IsWindowEnabled(GetDlgItem(h,202)) ||
+            IsWindowEnabled(GetDlgItem(h,205)) || IsWindowEnabled(GetDlgItem(h,132)) ||
+            IsWindowEnabled(GetDlgItem(h,133))) throw new Exception("Empty comparison");
+        Command(h,131);
+        if(!IsWindowVisible(GetDlgItem(h,92)) || IsWindowVisible(GetDlgItem(h,130)))throw new Exception("Details");
+        Command(h,131);
+        if(IsWindowVisible(GetDlgItem(h,92)) || !IsWindowVisible(GetDlgItem(h,130)))throw new Exception("Chart");
+    }
     public static void Dashboard(IntPtr h) {
         if (!IsWindowVisible(GetDlgItem(h,94)) || !IsWindowVisible(GetDlgItem(h,95)) || Read(GetDlgItem(h,94)).Length==0)
             throw new Exception("Dashboard");
@@ -104,6 +114,9 @@ public static class GameShiftNavigation {
                     $bitmap.Save((Join-Path $PWD $name),[Drawing.Imaging.ImageFormat]::Png)
                 } finally { $bitmap.Dispose() }
             }
+            [GameShiftNavigation]::Lab($hwnd)
+            Save-GameShiftWindow 'GameShift-Lab.png' 1120 740
+            [GameShiftNavigation]::Verify($hwnd,0,3)
             [GameShiftNavigation]::Dashboard($hwnd)
             [GameShiftNavigation]::Verify($hwnd,6,4)
             [GameShiftNavigation]::Search($hwnd,'',0,'')
@@ -172,7 +185,7 @@ public static class GameShiftNavigation {
             PageVisits=$pagesChecked;ThemeChanges=$(if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {24} else {22});DuplicateRejected=$true
             GdiBefore=$gdi[1];GdiAfter=$gdi[-1];HandlesBefore=$handles[1];HandlesAfter=$handles[-1]
             Hidden=$hidden;Restored=$true;IdleSeconds=$duration;IdleCpuPercent=$cpuIdle
-            ConnectionsChecked=$true;PrivateSamples=$privateSamples.Count
+            LabChecked=($env:RUNNER_ENVIRONMENT -eq 'github-hosted');ConnectionsChecked=$true;PrivateSamples=$privateSamples.Count
             IdlePrivateMeanMiB=($privateSamples|Measure-Object -Average).Average
             IdlePrivatePeakMiB=($privateSamples|Measure-Object -Maximum).Maximum
             IdlePrivateStartMiB=$privateSamples[0];IdlePrivateEndMiB=$privateSamples[-1]

@@ -38,6 +38,23 @@ jobs:
           Copy-Item build/Release/GameShift.exe,docs/PREVIEW.md,smoke.json -Destination preview
           Copy-Item GameShift-*.png -Destination preview
           Get-FileHash preview/GameShift.exe | Select-Object -ExpandProperty Hash | Set-Content preview/SHA256.txt
+      - name: Проверка локального отчёта на учебных данных
+        shell: pwsh
+        run: |
+          $file = Get-Item 'build/lab-test.html'
+          $html = Get-Content -Raw -Encoding utf8 $file
+          if (!$html.Contains('Учебные данные') -or $html -match 'SYNTHETIC|<script|<iframe| src=| href=') { throw 'Проверка HTML' }
+          if ([regex]::Matches($html,'<i style=').Count -ne 14) { throw 'Проверка столбцов' }
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'
+          if (Test-Path $edge) {
+            $src = ([uri]$file.FullName).AbsoluteUri
+            foreach ($size in '1080,1650','390,1220') {
+              $name = 'GameShift-Report-' + $size.Split(',')[0] + '.png'
+              $proc = Start-Process -FilePath $edge -ArgumentList @('--headless','--no-first-run','--disable-background-networking',"--window-size=$size","--screenshot=$PWD\$name",$src) -PassThru
+              if (!$proc.WaitForExit(30000)) { throw 'Браузер не завершил проверку' }
+              if (Test-Path $name) { Copy-Item $name -Destination preview }
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: GameShift-preview-x64

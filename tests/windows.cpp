@@ -1,4 +1,5 @@
 #include "../src/profiles/filter.hpp"
+#include "../src/performance/import.hpp"
 #include "../src/bios/advisor.hpp"
 #include "../src/recovery/session.hpp"
 #include "../src/feedback/report.hpp"
@@ -7,6 +8,25 @@
 int main(){
     auto dir=fs::temp_directory_path()/(L"GameShift-Test-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64()));
     VERIFY(fs::create_directory(dir))
+    auto first=dir/L"Первый замер.csv",second=dir/L"Второй замер.csv",badSample=dir/L"broken.csv";
+    auto record=[](int pid){
+        string text="Application,ProcessID,SwapChainAddress,MsBetweenPresents\r\n";
+        for(int i=0;i<1000;++i)text+="fixture,"+to_string(pid)+",1,10\r\n";
+        return text;
+    };
+    VERIFY(saveFile(first,record(1))&&saveFile(second,record(2))&&saveFile(badSample,"broken"))
+    lab::Series clean;
+    auto copy=clean;
+    VERIFY(!lab::importCsv({first,badSample},0,copy).empty()&&clean.runs[0].empty())
+    copy=clean;
+    VERIFY(!lab::importCsv({first,first},0,copy).empty())
+    copy=clean;
+    VERIFY(lab::importCsv({first,second},0,copy).empty()&&copy.runs[0].size()==2)
+    VERIFY(!lab::importCsv({first},1,copy).empty()&&copy.runs[1].empty())
+    VERIFY(copy.removeRun(0,0)&&lab::importCsv({first},1,copy).empty())
+    VERIFY(!lab::importCsv(vector<fs::path>(33,first),0,copy).empty())
+    VERIFY(readFile(first)==record(1)&&readFile(second)==record(2))
+    fs::remove(first);fs::remove(second);fs::remove(badSample);
     Settings a;a.path=dir/L"test.json";a.games={L"C:\\Игры\\game.exe",L"D:\\Games\\game.exe"};
     a.automatic=true;
     VERIFY(saveFile(a.path,a.json()))

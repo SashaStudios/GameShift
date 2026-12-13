@@ -44,12 +44,15 @@ struct DisplaySensors {
             if(open(&request)>=0)handles[i]=request.adapter;
         }
     }
-    void measure(Value& temperature)const{
-        for(auto h:handles)if(h){
+    static void collect(QueryFn readAdapter,UINT h,Value& temperature){
+        if(readAdapter&&h){
             Perf perf{};
             Query request{h,adapterPerfData,&perf,sizeof(perf)};
-            if(query(&request)>=0)thermal(temperature,perf.decicelsius/10.);
+            if(readAdapter(&request)>=0)thermal(temperature,perf.decicelsius/10.);
         }
+    }
+    void measure(Value& temperature)const{
+        for(auto h:handles)collect(query,h,temperature);
     }
     DisplaySensors(const DisplaySensors&)=delete;
     ~DisplaySensors(){for(auto h:handles)if(h)close(&h);}

@@ -40,7 +40,9 @@ struct Board : sheet::Model {
         ComPtr<IDWriteTextLayout> layout;
         DWRITE_TEXT_METRICS m{};
         if(fmt&&SUCCEEDED(t.write->CreateTextLayout(value.c_str(),UINT32(value.size()),fmt,max(w,1.f),1000000,&layout))){
-            layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            DWRITE_TRIMMING noTrim{DWRITE_TRIMMING_GRANULARITY_NONE,0,0};
+            layout->SetTrimming(&noTrim,nullptr);
+            layout->SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK);
             if(SUCCEEDED(layout->GetMetrics(&m)))return ceil(m.height)+2;
         }
         return 24;
@@ -97,9 +99,13 @@ struct Board : sheet::Model {
             t.dark?RGB(255,193,119):RGB(153,77,0),t.sub};
         auto multiline=[&](const S& s,typename T::Face f,COLORREF c,float x,float y,float ww,float hh){
             auto face=t.faces[f].Get();if(!face||s.empty())return;
-            face->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-            t.label(s,f,c,x,y,ww,hh);
-            face->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            ComPtr<IDWriteTextLayout> layout;
+            if(ww<=0||hh<=0||FAILED(t.write->CreateTextLayout(s.c_str(),UINT32(s.size()),face,ww,hh,&layout)))return;
+            DWRITE_TRIMMING noTrim{DWRITE_TRIMMING_GRANULARITY_NONE,0,0};
+            layout->SetTrimming(&noTrim,nullptr);
+            layout->SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK);
+            layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+            t.target->DrawTextLayout({x,y},layout.Get(),t.ink(c),D2D1_DRAW_TEXT_OPTIONS_CLIP);
         };
         auto begin=lower_bound(rows.begin(),rows.end(),scroll,[](const Row& r,float y){return r.y+r.height<y;});
         for(auto it=begin;it!=rows.end()&&it->y<scroll+h;++it){

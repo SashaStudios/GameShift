@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 groups = [
     ("Главная", [("Details", "Сведения о компьютере"), ("Dark", "Общий вид"), ("Compact", "Компактное окно"), ("Wide", "Широкое окно"), ("Light", "Светлая тема")]),
+    ("Игровые службы", [("Services", "Состояние служб в режиме просмотра на сервере"), ("Services-Light", "Компактное окно в светлой теме")]),
     ("Оптимизация", [("Optimize", "Управление приоритетом")]),
     ("Процессы и службы", [("Processes", "Расход памяти"), ("Process-1", "Службы Windows"), ("Process-2", "Планировщик"), ("Process-3", "Нагрузка за три секунды")]),
     ("Интернет", [("Network", "Сетевые проверки"), ("Connections", "Соединения по приложениям")]),
@@ -20,7 +21,7 @@ groups = [
 
 def gallery(archive):
     html = ['''<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GameShift 0.8 · Снимки экранов</title>
+<title>GameShift 1.0 RC1 · Снимки экранов</title>
 <style>
 *{box-sizing:border-box}html{color-scheme:dark;background:#0d0f18;color:#f5f4ff;font:16px/1.5 system-ui,sans-serif}
 body{max-width:1160px;margin:0 auto;padding:30px 4vw 14vh}h1{font-size:clamp(26px,5vw,42px);letter-spacing:-.045em;margin:4px 0}
@@ -32,11 +33,11 @@ details:target{border-color:#b8a2ff}summary{padding:15px 18px;cursor:pointer;col
 figure{margin:0 0 15px}figcaption{font-size:15px;padding:2px 18px 12px;color:#c6cae2}img{display:block;width:100%;height:auto}
 footer{color:#969dbf;font-size:14px;margin-top:23px}
 @media(max-width:630px){body{padding:17px 9px 60px}a{font-size:13px}p{font-size:14px}nav{gap:5px}}
-</style><small id="top">SASHA STUDIOS &nbsp; / &nbsp; WINDOWS</small><h1>GameShift 0.8</h1>
+</style><small id="top">SASHA STUDIOS &nbsp; / &nbsp; WINDOWS</small><h1>GameShift 1.0 RC1</h1>
 <p>Снимки приложения на тестовом компьютере. Раскройте раздел, чтобы увидеть его экраны. Для увеличения используйте масштаб браузера.</p>''']
     html.append('<nav aria-label="Разделы">' + ''.join(f'<a href="#tab{i}">{escape(name)}</a>' for i, (name, _) in enumerate(groups,1)) + '</nav>')
     for i, (name, screens) in enumerate(groups,1):
-        html.append(f'<details id="tab{i}" {"open" if i==1 else ""}><summary>{escape(name)} · {len(screens)}</summary>')
+        html.append(f'<details id="tab{i}" {"open" if i<=2 else ""}><summary>{escape(name)} · {len(screens)}</summary>')
         for key, caption in screens:
             data = archive.read('GameShift-' + key + '.png')
             if not data.startswith(b'\x89PNG\r\n\x1a\n'):

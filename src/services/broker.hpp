@@ -153,6 +153,11 @@ inline Result run(const S& args){
     Handle game(OpenEventW(SYNCHRONIZE,FALSE,eventName(request.id,true).c_str()));
     if(!cancel.value||!game.value)return Result::blocked;
     Guard os(parent.value,cancel.value,game.value);
+#ifdef GS_SERVICE_FIXTURE
+    // Non-interactive hosted test, built exclusively with disposable service names.
+    return execute(os,request.mask,false);
+#else
     return execute(os,request.mask,true);
+#endif
 }
 }

@@ -117,7 +117,7 @@ inline bool configIdentity(Word i,const QUERY_SERVICE_CONFIGW& c,S& path,S& dll)
     }else if(i==1){
         path=sys+L"\\svchost.exe";suffix=L" -k NetworkService -p";
         S cfg=reg(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\MapsBroker\\Parameters",L"ServiceDll");
-        if(cfg.empty()){
+        if(cfg.empty()||cfg==L"н/д"){
             wchar_t v[MAX_PATH]{};DWORD len=sizeof(v);
             if(RegGetValueW(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\MapsBroker\\Parameters",L"ServiceDll",
                             RRF_RT_REG_EXPAND_SZ|RRF_NOEXPAND,nullptr,v,&len)!=ERROR_SUCCESS)return false;

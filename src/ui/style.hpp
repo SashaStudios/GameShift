@@ -3,6 +3,7 @@
 #include <dwmapi.h>
 #include <commctrl.h>
 #include "board.hpp"
+#include "services.hpp"
 #include "performance.hpp"
 #include "diagnostics.hpp"
 
@@ -28,6 +29,7 @@ inline LRESULT CALLBACK trackButton(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR,D
 }
 struct Style {
     Board board;
+    array<ServiceTile,3> serviceRows;
     int origin=0,section=0,activeTab=-1;
     S screen,memory;
     PerformancePanel performance;
@@ -230,6 +232,7 @@ struct Style {
         label(game.excluded?L"Только вручную":L"Общий режим",Small,shade,w-157,h/2-14,142,28,true);
     }
     void paint(UINT id,const S& title,float w,float h,bool chosen,bool hot){
+        if(id>=160&&id<=162){serviceRows[id-160].paint(*this,int(id-160),w,h,hot);return;}
         if(id==150){board.paint(*this,w,h);return;}
         if(id==151){
             box(0,0,w,h,11,hot?active:surface);
@@ -245,7 +248,7 @@ struct Style {
         if(id==153){
             label(L"Sasha Studios",Small,sub,12,0,w-95,h);
             box(w-77,h/2-13,74,26,9,active);
-            label(L"v0.8",Small,accent,w-77,h/2-13,74,26,true);return;
+            label(L"1.0 RC1",Small,accent,w-77,h/2-13,74,26,true);return;
         }
         if(id==140){diagnostics.paint(*this,w,h);return;}
         if(id==130){performance.paint(*this,w,h);return;}
@@ -322,7 +325,7 @@ struct Style {
             if(game)gameRow(size.width,size.height,*game,(d.itemState&ODS_SELECTED)!=0);
             else if(d.CtlID!=121){
                 paint(d.CtlID,title,size.width,size.height,chosen,GetPropW(d.hwndItem,L"GSOver")||(d.itemState&ODS_SELECTED));
-                if(d.itemState&ODS_DISABLED&&d.CtlID!=90)box(0,0,size.width,size.height,0,base,.48f);
+                if(d.itemState&ODS_DISABLED&&d.CtlID!=90&&(d.CtlID<160||d.CtlID>162))box(0,0,size.width,size.height,0,base,.48f);
             }
             if((d.itemState&ODS_FOCUS)&&!(d.itemState&ODS_NOFOCUSRECT)&&
                !(SendMessageW(d.hwndItem,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS)){

@@ -183,12 +183,13 @@ inline Probe inspect(SC_HANDLE h,Word i,bool strong,bool restoring=false){
 inline constexpr DWORD readRights=SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS|SERVICE_ENUMERATE_DEPENDENTS;
 inline std::array<Probe,count> preview(){
     std::array<Probe,count> out{};
-    if(!desktop()){out.fill({Access::unsupported});return out;}
+    const bool allowed=desktop();
     Sc scm(OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT));if(!scm.h)return out;
     for(Word i=0;i<count;i++){
         Sc service(OpenServiceW(scm.h,rules[i].key,readRights));
         if(service.h)out[i]=inspect(service.h,i,false);
         else if(GetLastError()==ERROR_SERVICE_DOES_NOT_EXIST)out[i].access=Access::absent;
+        if(!allowed&&out[i].ready())out[i].access=Access::unsupported;
     }
     return out;
 }

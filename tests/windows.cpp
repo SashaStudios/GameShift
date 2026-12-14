@@ -4,9 +4,22 @@
 #include "../src/bios/advisor.hpp"
 #include "../src/recovery/session.hpp"
 #include "../src/feedback/report.hpp"
+#include "../src/services/windows.hpp"
 #include <iostream>
 #define VERIFY(x) if(!(x)){std::cerr<<#x<<" "<<__LINE__;return 1;}
 int main(){
+    {
+        S exe=L"%SystemRoot%\\System32\\SearchIndexer.exe /Embedding",user=L"LocalSystem",path,dll;
+        QUERY_SERVICE_CONFIGW c{};
+        c.dwServiceType=SERVICE_WIN32_OWN_PROCESS;c.lpServiceStartName=user.data();c.lpBinaryPathName=exe.data();
+        VERIFY(svc::configIdentity(0,c,path,dll))
+        VERIFY(!svc::configIdentity(1,c,path,dll))
+        S extra=exe+L" /other";c.lpBinaryPathName=extra.data();
+        VERIFY(!svc::configIdentity(0,c,path,dll))
+        S unknown=L"C:\\Other\\SearchIndexer.exe /Embedding";c.lpBinaryPathName=unknown.data();
+        VERIFY(!svc::configIdentity(0,c,path,dll))
+        VERIFY(!svc::configIdentity(svc::count,c,path,dll))
+    }
     {
         using Adapter=insight::DisplaySensors;
         insight::Value measured;

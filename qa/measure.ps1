@@ -52,7 +52,7 @@ public static class GameShiftNavigation {
         Verify(h,4,4);
         if(!IsWindowVisible(GetDlgItem(h,140)) || IsWindowEnabled(GetDlgItem(h,142)))
             throw new Exception("Empty diagnostic state");
-        Verify(h,0,3);
+        Verify(h,0,4);
         Command(h,201);
         if(Read(GetDlgItem(h,200))!="Остановить" || IsWindowEnabled(GetDlgItem(h,201)))
             throw new Exception("Diagnostic start");
@@ -61,7 +61,7 @@ public static class GameShiftNavigation {
     }
     public static void WaitDiagnostic(IntPtr h) {
         for(int i=0;i<180 && Read(GetDlgItem(h,200))!="Проверить снова";i++)System.Threading.Thread.Sleep(250);
-        if(!Read(GetDlgItem(h,92)).StartsWith("GameShift 0.8") || !IsWindowEnabled(GetDlgItem(h,142))
+        if(!Read(GetDlgItem(h,92)).StartsWith("GameShift 1.0 RC1") || !IsWindowEnabled(GetDlgItem(h,142))
            || !IsWindowVisible(GetDlgItem(h,140)))throw new Exception("Diagnostic result");
     }
     public static void TestDiagnostic(IntPtr h) {
@@ -90,6 +90,18 @@ public static class GameShiftNavigation {
         Command(h,143);
         if(!IsWindowVisible(GetDlgItem(h,130)))throw new Exception("Performance link");
     }
+    public static void ServicePlan(IntPtr h) {
+        Command(h,203);
+        if(!Read(GetDlgItem(h,91)).StartsWith("Игровые службы") || IsWindowEnabled(GetDlgItem(h,200)) ||
+           IsWindowEnabled(GetDlgItem(h,202)) || !Read(GetDlgItem(h,160)).Contains("Поиск Windows"))
+            throw new Exception("Unsafe service plan");
+        Cards(h);
+        Command(h,201);
+        for(int i=160;i<=162;i++)
+            if(!IsWindowVisible(GetDlgItem(h,i)) || Read(GetDlgItem(h,i)).Length==0)
+                throw new Exception("Service row "+i);
+        if(IsWindowEnabled(GetDlgItem(h,200)))throw new Exception("Selection changed after refresh");
+    }
     public static void Cards(IntPtr h) {
         if(!IsWindowVisible(GetDlgItem(h,150)) || IsWindowVisible(GetDlgItem(h,92)) ||
            !IsWindowVisible(GetDlgItem(h,151)))throw new Exception("Missing cards");
@@ -116,7 +128,7 @@ public static class GameShiftNavigation {
         Command(h,94);
         if(!Read(GetDlgItem(h,91)).StartsWith(Read(GetDlgItem(h,106))) || IsWindowVisible(GetDlgItem(h,95)))
             throw new Exception("Profiles");
-        Verify(h,0,3);
+        Verify(h,0,4);
     }
     [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")] static extern IntPtr SetText(IntPtr h, uint msg, IntPtr w, string text, uint flags, uint ms, out IntPtr result);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
@@ -153,7 +165,7 @@ public static class GameShiftNavigation {
     }
 }
 '@
-        $buttons=@(3,3,4,4,4,6,4,2,3,5)
+        $buttons=@(4,4,5,4,4,6,4,3,3,5)
         $hwnd=$process.MainWindowHandle
         if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
             Add-Type -AssemblyName System.Drawing
@@ -179,19 +191,23 @@ public static class GameShiftNavigation {
             }
             [GameShiftNavigation]::Lab($hwnd)
             Save-GameShiftWindow 'GameShift-Lab.png' 1120 740
-            [GameShiftNavigation]::Verify($hwnd,0,3)
+            [GameShiftNavigation]::Verify($hwnd,0,4)
             [GameShiftNavigation]::Dashboard($hwnd)
             [GameShiftNavigation]::Verify($hwnd,6,4)
             [GameShiftNavigation]::Search($hwnd,'',0,'')
-            [GameShiftNavigation]::Verify($hwnd,0,3)
+            [GameShiftNavigation]::Verify($hwnd,0,4)
             Start-Sleep -Milliseconds 2200
             Save-GameShiftWindow 'GameShift-Dark.png' 1120 740
+            [GameShiftNavigation]::ServicePlan($hwnd)
+            Save-GameShiftWindow 'GameShift-Services.png' 1120 740
             [GameShiftNavigation]::Command($hwnd,97)
-            [GameShiftNavigation]::Verify($hwnd,0,3)
+            Save-GameShiftWindow 'GameShift-Services-Light.png' 970 590
+            [GameShiftNavigation]::Command($hwnd,203)
+            [GameShiftNavigation]::Verify($hwnd,0,4)
             Save-GameShiftWindow 'GameShift-Light.png' 970 590
             [GameShiftNavigation]::Verify($hwnd,8,3)
             [GameShiftNavigation]::Command($hwnd,200)
-            [GameShiftNavigation]::Verify($hwnd,0,3)
+            [GameShiftNavigation]::Verify($hwnd,0,4)
             [GameShiftNavigation]::BeginDiagnostic($hwnd)
             Save-GameShiftWindow 'GameShift-Scan.png' 1120 740
             [GameShiftNavigation]::WaitDiagnostic($hwnd)
@@ -200,7 +216,7 @@ public static class GameShiftNavigation {
             Save-GameShiftWindow 'GameShift-Diagnostics-Light.png' 970 590
             [GameShiftNavigation]::Command($hwnd,97)
             [GameShiftNavigation]::TestDiagnostic($hwnd)
-            [GameShiftNavigation]::Verify($hwnd,0,3)
+            [GameShiftNavigation]::Verify($hwnd,0,4)
             [void][GameShiftNavigation]::MoveWindow($hwnd,0,0,1120,740,$true)
         }
         if ($Mode -eq 'Gallery') {
@@ -234,7 +250,7 @@ public static class GameShiftNavigation {
             [GameShiftNavigation]::Verify($hwnd,5,6)
             [GameShiftNavigation]::Command($hwnd,131)
             Save-GameShiftWindow 'GameShift-Samples.png' 1120 740
-            [GameShiftNavigation]::Verify($hwnd,2,4)
+            [GameShiftNavigation]::Verify($hwnd,2,5)
             foreach ($index in 1..3) {
                 [GameShiftNavigation]::Command($hwnd,(200+$index))
                 [GameShiftNavigation]::WaitReport($hwnd)
@@ -269,7 +285,7 @@ public static class GameShiftNavigation {
         [GameShiftNavigation]::Command($hwnd,203)
         Start-Sleep -Milliseconds 2600
         [GameShiftNavigation]::CheckConnections($hwnd)
-        [GameShiftNavigation]::Verify($hwnd,0,3)
+        [GameShiftNavigation]::Verify($hwnd,0,4)
         $duplicate=Start-Process -FilePath $path -PassThru
         if (!$duplicate.WaitForExit(10000) -or $duplicate.ExitCode -ne 1) {throw 'Проверка второго экземпляра не прошла'}
         [void][GameShiftNavigation]::ShowWindowAsync($hwnd,6)
@@ -305,6 +321,7 @@ public static class GameShiftNavigation {
             PageVisits=$pagesChecked;ThemeChanges=$(if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {26} else {22});DuplicateRejected=$true
             GdiBefore=$gdi[1];GdiAfter=$gdi[-1];HandlesBefore=$handles[1];HandlesAfter=$handles[-1]
             Hidden=$hidden;Restored=$true;IdleSeconds=$duration;IdleCpuPercent=$cpuIdle
+            ServicesChecked=($env:RUNNER_ENVIRONMENT -eq 'github-hosted')
             CardsChecked=($env:RUNNER_ENVIRONMENT -eq 'github-hosted')
             DiagnosticsChecked=($env:RUNNER_ENVIRONMENT -eq 'github-hosted')
             LabChecked=($env:RUNNER_ENVIRONMENT -eq 'github-hosted');ConnectionsChecked=$true;PrivateSamples=$privateSamples.Count

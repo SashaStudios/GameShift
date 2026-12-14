@@ -55,7 +55,7 @@ struct Board : sheet::Model {
         const bool menu=rows.size()>=4&&rows.size()<=5&&rows[0].kind==Cover&&
             all_of(rows.begin()+1,rows.end(),[](auto& row){return row.kind==Card;});
         const bool dashboard=rows.size()>=4&&rows[0].kind==Tile;
-        const float cover=clamp(h*(menu&&rows.size()==5?.225f:.255f),99.f,150.f);
+        const float cover=rows.size()==1&&rows[0].kind==Cover?h:clamp(h*(menu&&rows.size()==5?.225f:.255f),99.f,150.f);
         float cardH=clamp(h*.186f,69.f,108.f);
         if(menu)cardH=clamp(floor((h-cover)/float(rows.size()-1)-gap),69.f,129.f);
         if(dashboard)cardH=clamp(floor((h-2*gap)/3),67.f,128.f);

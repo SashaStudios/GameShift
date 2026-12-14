@@ -1,0 +1,19 @@
+name: Отображение учебного отчёта
+on:
+  push:
+    paths:
+      - '.github/workflows/report.yml'
+      - 'docs/GameShift-Example.html'
+      - 'qa/check_layout.py'
+permissions:
+  contents: read
+jobs:
+  display:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Проверка ширины окна и ячеек отчёта
+        run: python3 qa/check_layout.py

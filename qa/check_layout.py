@@ -15,7 +15,7 @@ def check():
     report = (Path(__file__).resolve().parents[1] / "docs" / "GameShift-Example.html").read_text(encoding="utf-8")
     if re.search(r"<script|<iframe|\s(?:src|href)\s*=", report, flags=re.I):
         raise ValueError("Для проверки нужен автономный отчёт")
-    sizes = (320, 390, 480, 720, 1080)
+    sizes = (320, 360, 390, 412, 480, 720, 768, 1080)
     frames = "".join(f'<iframe width="{w}" height="3200" srcdoc="{html.escape(report)}"></iframe>'
                      for w in sizes)
     # Instrument only this test harness. The exported report has no scripts.
@@ -32,7 +32,12 @@ window.addEventListener("load", () => {
       return r.width>0 && r.height>0 && r.left>=0 && r.right<=width+0.5
         && node.scrollWidth<=node.clientWidth+1;
     });
-    const ok=width===Number(frame.width) && viewport.scrollWidth===width
+    const charts=d.querySelectorAll("section:first-of-type i[style]");
+    const visibleBars=Array.from(charts).every(node=>{
+      const r=node.getBoundingClientRect();
+      return r.width>0 && r.height>0 && r.left>=0 && r.right<=width+0.5;
+    });
+    const ok=charts.length===14 && visibleBars && width===Number(frame.width) && viewport.scrollWidth===width
       && rows.length===7 && cells.length>=35 && fits;
     const result=document.createElement("output");
     result.textContent=[frame.width,width,viewport.scrollWidth,ok?"OK":"FAIL"].join(" ");

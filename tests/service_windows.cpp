@@ -1,7 +1,7 @@
 // Only the hosted test target contains the following two temporary service names.
 // This program never controls any Windows service installed by the OS.
 #define GS_SERVICE_FIXTURE
-#include "../src/services/broker.hpp"
+#include "../src/services/client.hpp"
 #include <iostream>
 using namespace svc;
 #define CHECK(x) do{if(!(x)){std::cerr<<"Line "<<__LINE__<<" "<<#x<<" win32="<<GetLastError()<<"\n";return 1;}}while(false)
@@ -44,10 +44,20 @@ int wmain(int argc,wchar_t** args){
         SERVICE_TABLE_ENTRYW table[]={{const_cast<wchar_t*>(rules[0].key),fixtureMain},{nullptr,nullptr}};
         return StartServiceCtrlDispatcherW(table)?0:1;
     }
-    CHECK(argc==1);
+
     wchar_t env[50]{};
     CHECK(GetEnvironmentVariableW(L"RUNNER_ENVIRONMENT",env,50)&&S(env)==L"github-hosted");
     CHECK(GetEnvironmentVariableW(L"GITHUB_ACTIONS",env,50)&&S(env)==L"true");
+    if(argc==6&&S(args[1])==L"--service-session"){
+        S line=args[1];
+        for(int i=2;i<argc;++i)line+=S(L" ")+args[i];
+        return int(svc::run(line));
+    }
+    CHECK(argc==1);
+    wchar_t systemDir[MAX_PATH]{};
+    CHECK(GetSystemDirectoryW(systemDir,MAX_PATH));
+    CHECK(trustedFile(S(systemDir)+L"\\kernel32.dll"));
+    CHECK(!trustedFile(trace::self()));
     Request req;
     CHECK(!req.parse(L"--service-session 1 1 8 {00000000-0000-0000-0000-000000000001}"));
     CHECK(!req.parse(L"--service-session 1 1 1 arbitrary"));
@@ -89,6 +99,26 @@ int wmain(int argc,wchar_t** args){
         CHECK(readRecord(r)&&r.valid()&&r.step==Step::done&&r.pending==0&&r.applied==1);
         CHECK(preview()[0].config==r.config[0]);
     }
+    // Launch the real client and child process with the isolated SCM target.
+    CHECK(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)));
+    Client client;
+    client.refresh();
+    CHECK(!client.selected&&client.canPick(0)&&!client.canPick(2));
+    client.toggle(2);CHECK(!client.selected);
+    client.toggle(0);CHECK(client.selected==1);
+    CHECK(client.launch(nullptr,false,false));
+    for(int i=0;i<200&&client.active()&&!client.holding();++i){Sleep(75);client.poll();}
+    if(!client.holding())std::wcerr<<client.message<<L" step="<<Word(client.record.step)<<L"\n";
+    CHECK(client.holding()&&!client.selected&&!client.canPick(0));
+    CHECK(mainService.wait(SERVICE_STOPPED));
+    CHECK(client.status(0)==L"На паузе");
+    client.track(false);CHECK(!client.seen&&!client.closing);
+    client.track(true);CHECK(client.seen&&!client.closing);
+    client.track(false);CHECK(client.closing);
+    for(int i=0;i<200&&client.active();++i){Sleep(75);client.poll();}
+    CHECK(!client.active()&&!client.warning&&!client.blocked());
+    CHECK(client.record.step==Step::done&&mainService.wait(SERVICE_RUNNING));
+    CoUninitialize();
     RegDeleteKeyW(root(),subkey);
     std::cout<<"SCM fixture: stop, dependency rejection, manual restore, owner loss, already running OK\n";
 }
